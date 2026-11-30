@@ -284,6 +284,30 @@ function FacilityMarkerLayer({ records, language }: { records: RegistryRecord[];
   return null;
 }
 
+function normalizeHromadaName(value: unknown): string {
+  return String(value ?? "")
+    .toLocaleLowerCase("uk-UA")
+    .replace(/територіальна громада|громада|міська|селищна|сільська/g, "")
+    .replace(/[’'`]/g, "")
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .trim();
+}
+
+function hromadaChoroplethColor(count: number, maximum: number): string {
+  if (count <= 0 || maximum <= 0) return "#e8f5e9";
+  const stops = [
+    { at: 0, color: [44, 162, 95] },
+    { at: 0.5, color: [254, 224, 139] },
+    { at: 1, color: [215, 48, 39] }
+  ];
+  const ratio = Math.max(0, Math.min(1, count / maximum));
+  const left = ratio <= 0.5 ? stops[0] : stops[1];
+  const right = ratio <= 0.5 ? stops[1] : stops[2];
+  const progress = (ratio - left.at) / (right.at - left.at);
+  const rgb = left.color.map((channel, index) => Math.round(channel + (right.color[index] - channel) * progress));
+  return "#" + rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("");
+}
+
 function normalizeHeaderKey(value: unknown): string {
   return String(value ?? "")
     .trim()
@@ -900,6 +924,7 @@ export default function App() {
   };
   const [mapBaseLayer, setMapBaseLayer] = useState<"street" | "satellite">("street");
   const [showOutsideMask, setShowOutsideMask] = useState(false);
+  const [showHromadaChoropleth, setShowHromadaChoropleth] = useState(false);
   const mapExportRef = useRef<HTMLDivElement>(null);
   const [activeRegistryId, setActiveRegistryId] = useState("healthcare");
   const [registryRecords, setRegistryRecords] = useState<RegistryRecord[]>(() => { try { const saved = localStorage.getItem("ternopil-epigis-registry-records-v1"); return saved ? JSON.parse(saved) as RegistryRecord[] : []; } catch { return []; } });
@@ -984,6 +1009,15 @@ export default function App() {
     (!selectedRegistryIds.includes("cases") || !registrySearch || [item.id, item.settlement, item.hromada, item.disease, item.status].join(" ").toLocaleLowerCase("uk-UA").includes(registrySearch.toLocaleLowerCase("uk-UA")))
   ), [cases, selectedRegistryIds, registryCommunityFilter, registryTypeFilter, registryFromDate, registryToDate, registrySearch, selectedDiseases, selectedHromadas, fromDate, toDate, onlyConfirmed, search]);
 
+  const choroplethCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    filtered.forEach((item) => {
+      const key = normalizeHromadaName(item.hromada);
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return counts;
+  }, [filtered]);
+  const choroplethMaximum = Math.max(0, ...choroplethCounts.values());
   const confirmed = filtered.filter((item) => item.status === "Підтверджено").length;
   const locations = new Set(filtered.map((item) => item.hromada)).size;
   const activeDiseases = new Set(filtered.map((item) => item.disease)).size;
@@ -1667,7 +1701,7 @@ export default function App() {
           </aside>
 
           <section ref={mapSectionRef} className={mapFullscreen ? "map-section map-section--fullscreen" : "map-section"}>
-            <div className="map-toolbar"> <div className="map-toolbar-heading"><strong>Географічний огляд</strong><span>{language === "en" ? `${filtered.length + filteredRegistryRecords.length} point records` : `${filtered.length + filteredRegistryRecords.length} записів`}</span><span className="map-chip"><span className="pulse-dot" /> {language === "en" ? "Online" : "Онлайн"}</span></div> <div className="map-management-actions">  <div className="map-control-group map-display-group"><span className="map-control-group-label">{language === "en" ? "Display" : "Вигляд"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "Base map" : "Тип карти"}><Layers3 size={14} /><select className="map-export-select map-layer-select" aria-label={language === "en" ? "Map type" : "Тип карти"} value={mapBaseLayer} onChange={(event) => setMapBaseLayer(event.target.value as typeof mapBaseLayer)}><option value="street">{language === "en" ? "Street" : "Вулична"}</option><option value="satellite">{language === "en" ? "Satellite" : "Супутник"}</option></select></label>   <button type="button" className={showOutsideMask ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowOutsideMask((value) => !value)} aria-pressed={showOutsideMask} title={translateUI(showOutsideMask ? "Показати всю карту" : "Затінити за межами області", language)}><ShieldCheck size={15} /><span>{language === "en" ? (showOutsideMask ? "Mask on" : "Mask off") : (showOutsideMask ? "Маска: увімк." : "Маска: вимк.")}</span></button>   <button type="button" className="button button-light map-fullscreen-button" onClick={toggleMapFullscreen} aria-label={mapFullscreen ? (language === "en" ? "Exit full screen map" : "Вийти з повноекранного режиму") : (language === "en" ? "Expand map to full screen" : "Розгорнути карту на весь екран")} title={mapFullscreen ? (language === "en" ? "Exit full screen" : "Згорнути карту") : (language === "en" ? "Full screen" : "На весь екран")}>{mapFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span>{mapFullscreen ? (language === "en" ? "Exit" : "Згорнути") : (language === "en" ? "Full screen" : "На весь екран")}</span></button>  </div></div>  <div className="map-control-group map-marker-size-group"><span className="map-control-group-label">{language === "en" ? "Case symbols" : "Позначки випадків"}</span><div className="map-control-group-controls"><label className="map-select-control" title={language === "en" ? "Case marker size" : "Розмір позначок випадків"}><MapPin size={14} /><select className="map-export-select map-marker-size-select" aria-label={language === "en" ? "Case marker size" : "Розмір позначок випадків"} value={caseMarkerScale} onChange={(event) => setCaseMarkerScale(Number(event.target.value) as 0.75 | 1 | 1.25 | 1.5)}><option value={0.75}>{language === "en" ? "Small" : "Малий"}</option><option value={1}>{language === "en" ? "Normal" : "Звичайний"}</option><option value={1.25}>{language === "en" ? "Large" : "Великий"}</option><option value={1.5}>{language === "en" ? "Extra large" : "Дуже великий"}</option></select></label></div></div>  <div className="map-control-group map-export-group"><span className="map-control-group-label">{language === "en" ? "Export" : "Експорт"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "File format" : "Формат файлу"}><FileSpreadsheet size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export format" : "Формат експорту карти"} value={mapExportFormat} onChange={(event) => setMapExportFormat(event.target.value as "png" | "jpeg" | "pdf")}><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="pdf">PDF</option></select></label>   <label className="map-select-control map-resolution-control" title={language === "en" ? "Export resolution" : "Роздільна здатність"}><Activity size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export resolution" : "Роздільна здатність експорту"} value={mapExportScale} onChange={(event) => setMapExportScale(Number(event.target.value) as 2 | 3 | 4)}><option value={2}>2×</option><option value={3}>3×</option><option value={4}>4×</option></select></label>   <button className="button button-primary map-export-button" onClick={exportMapImage} disabled={mapExporting}><Download size={15} /><span>{mapExporting ? (language === "en" ? "Creating…" : "Створення…") : (language === "en" ? "Save" : "Зберегти")}</span></button>  </div></div> </div></div><div className="map-wrap" ref={mapExportRef}>
+            <div className="map-toolbar"> <div className="map-toolbar-heading"><strong>Географічний огляд</strong><span>{language === "en" ? `${filtered.length + filteredRegistryRecords.length} point records` : `${filtered.length + filteredRegistryRecords.length} записів`}</span><span className="map-chip"><span className="pulse-dot" /> {language === "en" ? "Online" : "Онлайн"}</span></div> <div className="map-management-actions">  <div className="map-control-group map-display-group"><span className="map-control-group-label">{language === "en" ? "Display" : "Вигляд"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "Base map" : "Тип карти"}><Layers3 size={14} /><select className="map-export-select map-layer-select" aria-label={language === "en" ? "Map type" : "Тип карти"} value={mapBaseLayer} onChange={(event) => setMapBaseLayer(event.target.value as typeof mapBaseLayer)}><option value="street">{language === "en" ? "Street" : "Вулична"}</option><option value="satellite">{language === "en" ? "Satellite" : "Супутник"}</option></select></label>   <button type="button" className={showOutsideMask ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowOutsideMask((value) => !value)} aria-pressed={showOutsideMask} title={translateUI(showOutsideMask ? "Показати всю карту" : "Затінити за межами області", language)}><ShieldCheck size={15} /><span>{language === "en" ? (showOutsideMask ? "Mask on" : "Mask off") : (showOutsideMask ? "Маска: увімк." : "Маска: вимк.")}</span></button>   <button type="button" className={showHromadaChoropleth ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowHromadaChoropleth((value) => !value)} aria-pressed={showHromadaChoropleth} disabled={!hromadaBoundaries} title={language === "en" ? "Color communities by case counts in the current filtered selection" : "Зафарбувати громади за кількістю випадків у поточній вибірці"}><Activity size={15} /><span>{language === "en" ? (showHromadaChoropleth ? "Cases: on" : "Cases by community") : (showHromadaChoropleth ? "Випадки: увімк." : "Випадки по громадах")}</span></button>   <button type="button" className="button button-light map-fullscreen-button" onClick={toggleMapFullscreen} aria-label={mapFullscreen ? (language === "en" ? "Exit full screen map" : "Вийти з повноекранного режиму") : (language === "en" ? "Expand map to full screen" : "Розгорнути карту на весь екран")} title={mapFullscreen ? (language === "en" ? "Exit full screen" : "Згорнути карту") : (language === "en" ? "Full screen" : "На весь екран")}>{mapFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span>{mapFullscreen ? (language === "en" ? "Exit" : "Згорнути") : (language === "en" ? "Full screen" : "На весь екран")}</span></button>  </div></div>  <div className="map-control-group map-marker-size-group"><span className="map-control-group-label">{language === "en" ? "Case symbols" : "Позначки випадків"}</span><div className="map-control-group-controls"><label className="map-select-control" title={language === "en" ? "Case marker size" : "Розмір позначок випадків"}><MapPin size={14} /><select className="map-export-select map-marker-size-select" aria-label={language === "en" ? "Case marker size" : "Розмір позначок випадків"} value={caseMarkerScale} onChange={(event) => setCaseMarkerScale(Number(event.target.value) as 0.75 | 1 | 1.25 | 1.5)}><option value={0.75}>{language === "en" ? "Small" : "Малий"}</option><option value={1}>{language === "en" ? "Normal" : "Звичайний"}</option><option value={1.25}>{language === "en" ? "Large" : "Великий"}</option><option value={1.5}>{language === "en" ? "Extra large" : "Дуже великий"}</option></select></label></div></div>  <div className="map-control-group map-export-group"><span className="map-control-group-label">{language === "en" ? "Export" : "Експорт"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "File format" : "Формат файлу"}><FileSpreadsheet size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export format" : "Формат експорту карти"} value={mapExportFormat} onChange={(event) => setMapExportFormat(event.target.value as "png" | "jpeg" | "pdf")}><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="pdf">PDF</option></select></label>   <label className="map-select-control map-resolution-control" title={language === "en" ? "Export resolution" : "Роздільна здатність"}><Activity size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export resolution" : "Роздільна здатність експорту"} value={mapExportScale} onChange={(event) => setMapExportScale(Number(event.target.value) as 2 | 3 | 4)}><option value={2}>2×</option><option value={3}>3×</option><option value={4}>4×</option></select></label>   <button className="button button-primary map-export-button" onClick={exportMapImage} disabled={mapExporting}><Download size={15} /><span>{mapExporting ? (language === "en" ? "Creating…" : "Створення…") : (language === "en" ? "Save" : "Зберегти")}</span></button>  </div></div> </div></div><div className="map-wrap" ref={mapExportRef}>
               <MapContainer center={[49.45, 25.55]} zoom={8} zoomDelta={0.25} zoomSnap={0.25} wheelPxPerZoomLevel={120} scrollWheelZoom preferCanvas={true} className="leaflet-map">
                 <DrawController mode={drawMode} onMapClick={handleMapDrawClick} />
                 {drawMode === "line" && drawPoints.length > 0 && <Polyline positions={drawPoints} pathOptions={{ color: "#d97706", dashArray: "5 5" }} />}
@@ -1683,18 +1717,22 @@ export default function App() {
                   style={(feature) => {
                     const boundaryName = String(feature?.properties?.ADM3_UA ?? "");
                     const isSelected = selectedHromadas.some((item) => boundaryName === item || boundaryName.replace(/ громада$/i, "") === item.replace(/ громада$/i, ""));
+                    const caseCount = choroplethCounts.get(normalizeHromadaName(boundaryName)) ?? 0;
                     return {
-                      color: isSelected ? "#0f766e" : "#315b73",
-                      weight: isSelected ? 3 : 1.2,
-                      opacity: 0.9,
-                      fillColor: isSelected ? "#14b8a6" : "#78a6b8",
-                      fillOpacity: isSelected ? 0.22 : 0.07
+                      color: isSelected ? "#0f766e" : showHromadaChoropleth ? "#52665a" : "#315b73",
+                      weight: isSelected ? 3 : showHromadaChoropleth ? 1 : 1.2,
+                      opacity: 0.95,
+                      fillColor: showHromadaChoropleth ? hromadaChoroplethColor(caseCount, choroplethMaximum) : (isSelected ? "#14b8a6" : "#78a6b8"),
+                      fillOpacity: showHromadaChoropleth ? 0.78 : (isSelected ? 0.22 : 0.07)
                     };
                   }}
                   onEachFeature={(feature, layer) => {
                     const name = feature?.properties?.ADM3_UA == null ? translateUI("Територіальна громада", language) : String(feature.properties.ADM3_UA);
                     const district = String(feature?.properties?.ADM2_UA ?? "");
-                    layer.bindTooltip(district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name, { sticky: true });
+                    const caseCount = choroplethCounts.get(normalizeHromadaName(name)) ?? 0;
+                    const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
+                    const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
+                    layer.bindTooltip(showHromadaChoropleth ? `${areaLabel} · ${countLabel}` : areaLabel, { sticky: true });
                     layer.on("click", () => {
                       const match = hromadas.find((item) => item !== "Усі громади" &&
                         (item.toLocaleLowerCase("uk-UA").includes(name.replace(/ громада$/i, "").toLocaleLowerCase("uk-UA")) ||
@@ -1732,6 +1770,7 @@ export default function App() {
               </MapContainer>
               {filtered.length === 0 && filteredRegistryRecords.length === 0 && <div className="empty-map">За вибраними параметрами записів не знайдено.</div>}
               <div className="map-disclaimer">Координати демонстраційних записів умовні.</div>
+              {showHromadaChoropleth && <div className="map-disclaimer map-choropleth-legend"><strong>{language === "en" ? "Cases by community" : "Кількість випадків у громаді"}</strong><span><i style={{ background: "#e8f5e9" }} /> 0</span><span><i style={{ background: "#2ca25f" }} /> {language === "en" ? "Lower" : "Менше"}</span><span><i style={{ background: "#fee08b" }} /> {language === "en" ? "Medium" : "Середньо"}</span><span><i style={{ background: "#d73027" }} /> {language === "en" ? "Higher" : "Більше"}</span><span>{language === "en" ? `Maximum: ${choroplethMaximum}` : `Максимум: ${choroplethMaximum}`}</span></div>}
             </div>
             {filteredRegistryRecords.some((record) => record.registryId === "healthcare") && <div className="facility-map-legend"><span><i className="legend-hospital">✚</i> Лікарні</span><span><i className="legend-primary">⌂</i> Первинна допомога</span><span><i className="legend-dental">✦</i> Стоматології</span><span><i className="legend-emergency">✚</i> Екстрена допомога</span><span><i className="legend-laboratory">⚗</i> Лабораторії</span><span><i className="legend-clinic">●</i> Приватні центри</span></div>}
             {intersectionResultLayerId && gisLayers.some((layer) => layer.id === intersectionResultLayerId) && (() => {
