@@ -289,7 +289,7 @@ function normalizeHromadaName(value: unknown): string {
     .toLocaleLowerCase("uk-UA")
     .replace(/територіальна громада|громада|міська|селищна|сільська/g, "")
     .replace(/[’'`]/g, "")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
