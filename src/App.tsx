@@ -1713,6 +1713,7 @@ export default function App() {
 
                 <OutsideRegionMask boundaries={hromadaBoundaries} visible={showOutsideMask} />
                 {hromadaBoundaries && <GeoJSON
+                  key={`hromadas-${showHromadaChoropleth ? "choropleth" : "plain"}-${Array.from(choroplethCounts.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => `${name}:${count}`).join("|")}`}
                   data={hromadaBoundaries}
                   style={(feature) => {
                     const boundaryName = String(feature?.properties?.ADM3_UA ?? "");
@@ -1732,7 +1733,7 @@ export default function App() {
                     const caseCount = choroplethCounts.get(normalizeHromadaName(name)) ?? 0;
                     const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
-                    layer.bindTooltip(showHromadaChoropleth ? `${areaLabel} · ${countLabel}` : areaLabel, { sticky: true });
+                    layer.bindTooltip(`${areaLabel} · ${countLabel}`, { sticky: true });
                     layer.on("click", () => {
                       const match = hromadas.find((item) => item !== "Усі громади" &&
                         (item.toLocaleLowerCase("uk-UA").includes(name.replace(/ громада$/i, "").toLocaleLowerCase("uk-UA")) ||
