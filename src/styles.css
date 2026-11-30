@@ -301,20 +301,22 @@ body:has(.map-section--fullscreen){overflow:hidden}
 .map-marker-size-group .map-control-group-controls{gap:5px}
 
 /* Permanent community labels shown with the choropleth layer. */
+.leaflet-tooltip.hromada-name-label,
 .hromada-name-label {
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(51, 65, 85, 0.32);
-  border-radius: 4px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
-  color: #243746;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.2;
-  padding: 2px 4px;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  color: #172b3a;
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1.1;
+  padding: 0 !important;
   white-space: nowrap;
   pointer-events: none;
 }
-.hromada-name-label::before { display: none; }
+.hromada-name-label::before { display: none !important; }
 @media (max-width: 720px) {
-  .hromada-name-label { font-size: 8px; padding: 1px 3px; }
+  .leaflet-tooltip.hromada-name-label,
+  .hromada-name-label { font-size: 6px; }
 }
