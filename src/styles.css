@@ -292,20 +292,6 @@ body:has(.map-section--fullscreen){overflow:hidden}
 @media(max-width:760px){.map-toolbar{align-items:center!important;flex-wrap:nowrap!important;padding:8px 10px!important;gap:9px!important}.map-toolbar-heading{min-width:96px!important}.map-toolbar-heading .map-chip{display:none!important}.map-management-actions{width:auto!important;flex-wrap:nowrap!important;gap:8px!important}.map-control-group{width:auto!important;flex:0 0 auto!important}.map-control-group-controls{width:auto!important;flex-wrap:nowrap!important}.map-export-group{margin-left:0!important}.map-select-control .map-export-select{width:40px!important}.map-select-control .map-layer-select{width:68px!important}.map-mask-button,.map-fullscreen-button{flex:0 0 auto!important;min-width:34px!important;width:34px!important;padding:0 8px!important}.map-mask-button span,.map-fullscreen-button span{display:none!important}.map-management-actions .map-export-button{flex:0 0 auto!important;min-width:38px!important;width:38px!important;padding:0 9px!important}.map-management-actions .map-export-button span{display:none!important}}
 
 
-/* Case marker scale control and an in-map, exportable case legend. */
+/* Case marker size control. */
 .map-marker-size-select{width:76px!important}
 .map-marker-size-group .map-control-group-controls{gap:5px}
-.map-legend-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px}
-.map-legend-toggle.active{border-color:#83aa96;background:#edf6f0;color:#176b55}
-.map-wrap{position:relative}
-.case-map-legend{position:absolute;z-index:650;left:12px;bottom:34px;width:min(330px,calc(100% - 24px));max-height:38%;overflow:auto;padding:10px 12px;border:1px solid #d5e1da;border-radius:9px;background:#ffffffed;box-shadow:0 3px 14px #173d2a24;color:#30483d;pointer-events:auto}
-.case-map-legend-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:7px;border-bottom:1px solid #e7eee9}
-.case-map-legend-heading strong{font-size:11px;font-weight:800;color:#244438}
-.case-map-legend-heading>span{font-size:9px;color:#7b8c82;white-space:nowrap}
-.case-map-legend-items{display:flex;flex-wrap:wrap;gap:7px 12px;padding-top:8px}
-.case-map-legend-item{display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:9px;color:#52665b}
-.case-map-legend-item>i{display:inline-grid;flex:0 0 17px;place-items:center;width:17px;height:17px;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #64776d80;color:#fff;font-size:10px;font-style:normal;font-weight:900;line-height:1}
-.case-map-legend-item>span{overflow-wrap:anywhere}
-.case-map-legend-more,.case-map-legend-note{flex-basis:100%;font-size:8px;line-height:1.4;color:#829188}
-.case-map-legend-note{padding-top:7px;margin-top:7px;border-top:1px solid #edf1ee}
-@media(max-width:760px){.map-marker-size-select{width:66px!important}.case-map-legend{left:7px;bottom:27px;width:min(285px,calc(100% - 14px));max-height:34%;padding:8px 9px}.case-map-legend-heading strong{font-size:10px}.case-map-legend-item{font-size:8px}}
