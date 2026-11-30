@@ -299,3 +299,22 @@ body:has(.map-section--fullscreen){overflow:hidden}
 /* Case marker size control. */
 .map-marker-size-select{width:76px!important}
 .map-marker-size-group .map-control-group-controls{gap:5px}
+
+/* Permanent community labels shown with the choropleth layer. */
+.hromada-name-label {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.32);
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+  color: #243746;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hromada-name-label::before { display: none; }
+@media (max-width: 720px) {
+  .hromada-name-label { font-size: 8px; padding: 1px 3px; }
+}
