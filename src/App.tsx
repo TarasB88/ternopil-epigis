@@ -1029,9 +1029,12 @@ export default function App() {
     (!selectedRegistryIds.includes("cases") || !registrySearch || [item.id, item.settlement, item.hromada, item.disease, item.status].join(" ").toLocaleLowerCase("uk-UA").includes(registrySearch.toLocaleLowerCase("uk-UA")))
   ), [cases, selectedRegistryIds, registryCommunityFilter, registryTypeFilter, registryFromDate, registryToDate, registrySearch, selectedDiseases, selectedHromadas, fromDate, toDate, onlyConfirmed, search]);
 
-  const choroplethBoundaryKeys = useMemo(() => {
+  const choroplethBoundaryKeys = useMemo<string[]>(() => {
     const features = Array.isArray(hromadaBoundaries?.features) ? hromadaBoundaries.features : [];
-    return Array.from(new Set(features.map((feature: any) => normalizeHromadaName(feature?.properties?.ADM3_UA)).filter(Boolean)));
+    const keys = features
+      .map((feature: any) => normalizeHromadaName(feature?.properties?.ADM3_UA))
+      .filter((key: string) => key.length > 0);
+    return Array.from(new Set<string>(keys));
   }, [hromadaBoundaries]);
   const choroplethAggregation = useMemo(() => {
     const counts = new Map<string, number>();
