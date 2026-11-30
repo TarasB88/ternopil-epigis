@@ -26,6 +26,7 @@ type CaseRecord = {
   notes?: string;
   markerColor?: string;
   markerIcon?: string;
+  markerSize?: string;
 };
 
 const DEMO_CASES: CaseRecord[] = [
@@ -52,7 +53,8 @@ const CASE_MARKER_GLYPHS: Record<string, string> = {
 function caseMarkerIcon(item: CaseRecord, selected: boolean, scale = 1): L.DivIcon {
   const color = CASE_MARKER_COLORS[item.markerColor ?? "default"] ?? CASE_MARKER_COLORS.default;
   const glyph = CASE_MARKER_GLYPHS[item.markerIcon ?? "dot"] ?? "";
-  const size = Math.round((glyph ? (selected ? 16 : 14) : (selected ? 7 : 5)) * scale);
+  const selectedSizeScale = item.markerSize === "small" ? 0.75 : item.markerSize === "large" ? 1.25 : item.markerSize === "xlarge" ? 1.5 : 1;
+  const size = Math.round((glyph ? (selected ? 16 : 14) : (selected ? 7 : 5)) * scale * selectedSizeScale);
   const border = glyph ? "1px solid #ffffff" : "0";
   const shadow = glyph ? "0 1px 3px #0005" : "0 0 0 1px #ffffff";
   const html = '<span style="display:flex;align-items:center;justify-content:center;width:' + size + 'px;height:' + size + 'px;box-sizing:border-box;border-radius:50%;background:' + color + ';border:' + border + ';box-shadow:' + shadow + ';color:#ffffff;font-size:10px;font-weight:800;line-height:1">' + glyph + '</span>';
@@ -1479,7 +1481,7 @@ export default function App() {
 
   const resetSelectedCaseMarker = () => {
     if (!selected) return;
-    const updated: CaseRecord = { ...selected, markerColor: undefined, markerIcon: undefined };
+    const updated: CaseRecord = { ...selected, markerColor: undefined, markerIcon: undefined, markerSize: undefined };
     setCases((current) => current.map((item) => item.id === selected.id ? updated : item));
     setSelected(updated);
   };
@@ -1777,6 +1779,14 @@ export default function App() {
                     <option value="cross">{language === "en" ? "Cross ✚" : "Хрест ✚"}</option>
                     <option value="diamond">{language === "en" ? "Diamond ◆" : "Ромб ◆"}</option>
                     <option value="flag">{language === "en" ? "Flag ⚑" : "Прапорець ⚑"}</option>
+                  </select>
+                </label>
+                <label>{language === "en" ? "Icon size" : "Розмір іконки"}
+                  <select value={selected.markerSize ?? "normal"} onChange={(event) => updateSelectedCaseMarker("markerSize", event.target.value)}>
+                    <option value="small">{language === "en" ? "Small" : "Малий"}</option>
+                    <option value="normal">{language === "en" ? "Normal" : "Звичайний"}</option>
+                    <option value="large">{language === "en" ? "Large" : "Великий"}</option>
+                    <option value="xlarge">{language === "en" ? "Extra large" : "Дуже великий"}</option>
                   </select>
                 </label>
                 <button type="button" className="text-button" onClick={resetSelectedCaseMarker}>{language === "en" ? "Reset" : "Скинути позначку"}</button>
