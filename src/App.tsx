@@ -293,16 +293,19 @@ function normalizeHromadaName(value: unknown): string {
     .trim();
 }
 
-function hromadaChoroplethColor(count: number, maximum: number): string {
-  if (count <= 0 || maximum <= 0) return "#e8f5e9";
+function hromadaChoroplethColor(count: number, minimum: number, maximum: number): string {
+  if (count <= 0 || maximum <= 0) return "#e6e9e7";
+  if (maximum === minimum) return "#fdae61";
   const stops = [
     { at: 0, color: [44, 162, 95] },
-    { at: 0.5, color: [254, 224, 139] },
+    { at: 0.33, color: [254, 224, 139] },
+    { at: 0.66, color: [253, 141, 60] },
     { at: 1, color: [215, 48, 39] }
   ];
-  const ratio = Math.max(0, Math.min(1, count / maximum));
-  const left = ratio <= 0.5 ? stops[0] : stops[1];
-  const right = ratio <= 0.5 ? stops[1] : stops[2];
+  const ratio = Math.max(0, Math.min(1, (count - minimum) / (maximum - minimum)));
+  const upperIndex = Math.max(1, stops.findIndex((stop) => stop.at >= ratio));
+  const left = stops[upperIndex - 1];
+  const right = stops[Math.min(upperIndex, stops.length - 1)];
   const progress = (ratio - left.at) / (right.at - left.at);
   const rgb = left.color.map((channel, index) => Math.round(channel + (right.color[index] - channel) * progress));
   return "#" + rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("");
@@ -1017,7 +1020,9 @@ export default function App() {
     });
     return counts;
   }, [filtered]);
-  const choroplethMaximum = Math.max(0, ...choroplethCounts.values());
+  const choroplethValues = Array.from(choroplethCounts.values()).filter((count) => count > 0);
+  const choroplethMinimum = choroplethValues.length ? Math.min(...choroplethValues) : 0;
+  const choroplethMaximum = choroplethValues.length ? Math.max(...choroplethValues) : 0;
   const confirmed = filtered.filter((item) => item.status === "Підтверджено").length;
   const locations = new Set(filtered.map((item) => item.hromada)).size;
   const activeDiseases = new Set(filtered.map((item) => item.disease)).size;
@@ -1723,7 +1728,7 @@ export default function App() {
                       color: isSelected ? "#0f766e" : showHromadaChoropleth ? "#52665a" : "#315b73",
                       weight: isSelected ? 3 : showHromadaChoropleth ? 1 : 1.2,
                       opacity: 0.95,
-                      fillColor: showHromadaChoropleth ? hromadaChoroplethColor(caseCount, choroplethMaximum) : (isSelected ? "#14b8a6" : "#78a6b8"),
+                      fillColor: showHromadaChoropleth ? hromadaChoroplethColor(caseCount, choroplethMinimum, choroplethMaximum) : (isSelected ? "#14b8a6" : "#78a6b8"),
                       fillOpacity: showHromadaChoropleth ? 0.78 : (isSelected ? 0.22 : 0.07)
                     };
                   }}
