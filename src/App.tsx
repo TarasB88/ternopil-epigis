@@ -1757,7 +1757,8 @@ export default function App() {
                   style={(feature) => {
                     const boundaryName = String(feature?.properties?.ADM3_UA ?? "");
                     const isSelected = selectedHromadas.some((item) => boundaryName === item || boundaryName.replace(/ громада$/i, "") === item.replace(/ громада$/i, ""));
-                    const caseCount = choroplethCounts.get(normalizeHromadaName(boundaryName)) ?? 0;
+                    const boundaryKey = resolveHromadaKey(boundaryName, choroplethBoundaryKeys);
+                    const caseCount = boundaryKey ? (choroplethCounts.get(boundaryKey) ?? 0) : 0;
                     return {
                       color: isSelected ? "#0f766e" : showHromadaChoropleth ? "#52665a" : "#315b73",
                       weight: isSelected ? 3 : showHromadaChoropleth ? 1 : 1.2,
@@ -1769,7 +1770,8 @@ export default function App() {
                   onEachFeature={(feature, layer) => {
                     const name = feature?.properties?.ADM3_UA == null ? translateUI("Територіальна громада", language) : String(feature.properties.ADM3_UA);
                     const district = String(feature?.properties?.ADM2_UA ?? "");
-                    const caseCount = choroplethCounts.get(normalizeHromadaName(name)) ?? 0;
+                    const boundaryKey = resolveHromadaKey(name, choroplethBoundaryKeys);
+                    const caseCount = boundaryKey ? (choroplethCounts.get(boundaryKey) ?? 0) : 0;
                     const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
                     layer.bindTooltip(`${areaLabel} · ${countLabel}`, { sticky: true });
