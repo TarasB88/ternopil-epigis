@@ -1472,7 +1472,7 @@ export default function App() {
     }
   };
 
-  const updateSelectedCaseMarker = (field: "markerColor" | "markerIcon", value: string) => {
+  const updateSelectedCaseMarker = (field: "markerColor" | "markerIcon" | "markerSize", value: string) => {
     if (!selected) return;
     const updated: CaseRecord = { ...selected, [field]: value || undefined };
     setCases((current) => current.map((item) => item.id === selected.id ? updated : item));
