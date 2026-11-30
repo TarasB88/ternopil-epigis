@@ -286,11 +286,28 @@ function FacilityMarkerLayer({ records, language }: { records: RegistryRecord[];
 
 function normalizeHromadaName(value: unknown): string {
   return String(value ?? "")
+    .normalize("NFC")
     .toLocaleLowerCase("uk-UA")
-    .replace(/територіальна громада|громада|міська|селищна|сільська/g, "")
-    .replace(/[’'`]/g, "")
+    .replace(/територіальн(?:а|ої)\s+громад(?:а|и)|тергромада|тг\b|громад(?:а|и)|міськ(?:а|ої)|селищн(?:а|ої)|сільськ(?:а|ої)/gu, " ")
+    .replace(/[’'\x60]/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+function resolveHromadaKey(value: unknown, boundaryKeys: string[]): string | null {
+  const key = normalizeHromadaName(value);
+  if (!key) return null;
+  if (boundaryKeys.includes(key)) return key;
+
+  // Some source files contain abbreviated or extended official community names.
+  // Accept a partial match only when it identifies exactly one boundary.
+  const matches = boundaryKeys.filter((candidate) =>
+    candidate.length >= 6 && key.length >= 6 &&
+    (candidate.startsWith(key) || key.startsWith(candidate) ||
+      candidate.includes(key) || key.includes(candidate))
+  );
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function hromadaChoroplethColor(count: number, minimum: number, maximum: number): string {
@@ -1012,14 +1029,28 @@ export default function App() {
     (!selectedRegistryIds.includes("cases") || !registrySearch || [item.id, item.settlement, item.hromada, item.disease, item.status].join(" ").toLocaleLowerCase("uk-UA").includes(registrySearch.toLocaleLowerCase("uk-UA")))
   ), [cases, selectedRegistryIds, registryCommunityFilter, registryTypeFilter, registryFromDate, registryToDate, registrySearch, selectedDiseases, selectedHromadas, fromDate, toDate, onlyConfirmed, search]);
 
-  const choroplethCounts = useMemo(() => {
+  const choroplethBoundaryKeys = useMemo(() => {
+    const features = Array.isArray(hromadaBoundaries?.features) ? hromadaBoundaries.features : [];
+    return Array.from(new Set(features.map((feature: any) => normalizeHromadaName(feature?.properties?.ADM3_UA)).filter(Boolean)));
+  }, [hromadaBoundaries]);
+  const choroplethAggregation = useMemo(() => {
     const counts = new Map<string, number>();
+    choroplethBoundaryKeys.forEach((key) => counts.set(key, 0));
+    let matchedCases = 0;
+    let unmatchedCases = 0;
     filtered.forEach((item) => {
-      const key = normalizeHromadaName(item.hromada);
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      const key = resolveHromadaKey(item.hromada, choroplethBoundaryKeys);
+      if (!key) {
+        unmatchedCases += 1;
+        return;
+      }
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      matchedCases += 1;
     });
-    return counts;
-  }, [filtered]);
+    const matchedCommunities = Array.from(counts.values()).filter((count) => count > 0).length;
+    return { counts, matchedCases, unmatchedCases, matchedCommunities };
+  }, [filtered, choroplethBoundaryKeys]);
+  const choroplethCounts = choroplethAggregation.counts;
   const choroplethValues = Array.from(choroplethCounts.values()).filter((count) => count > 0);
   const choroplethMinimum = choroplethValues.length ? Math.min(...choroplethValues) : 0;
   const choroplethMaximum = choroplethValues.length ? Math.max(...choroplethValues) : 0;
@@ -1776,7 +1807,7 @@ export default function App() {
               </MapContainer>
               {filtered.length === 0 && filteredRegistryRecords.length === 0 && <div className="empty-map">За вибраними параметрами записів не знайдено.</div>}
               <div className="map-disclaimer">Координати демонстраційних записів умовні.</div>
-              {showHromadaChoropleth && <div className="map-disclaimer map-choropleth-legend"><strong>{language === "en" ? "Cases by community" : "Кількість випадків у громаді"}</strong><span><i style={{ background: "#e8f5e9" }} /> 0</span><span><i style={{ background: "#2ca25f" }} /> {language === "en" ? "Lower" : "Менше"}</span><span><i style={{ background: "#fee08b" }} /> {language === "en" ? "Medium" : "Середньо"}</span><span><i style={{ background: "#d73027" }} /> {language === "en" ? "Higher" : "Більше"}</span><span>{language === "en" ? `Maximum: ${choroplethMaximum}` : `Максимум: ${choroplethMaximum}`}</span></div>}
+              {showHromadaChoropleth && <div className="map-disclaimer map-choropleth-legend"><strong>{language === "en" ? "Cases by community" : "Кількість випадків у громаді"}</strong><span><i style={{ background: "#e8f5e9" }} /> 0</span><span><i style={{ background: "#2ca25f" }} /> {language === "en" ? "Lower" : "Менше"}</span><span><i style={{ background: "#fee08b" }} /> {language === "en" ? "Medium" : "Середньо"}</span><span><i style={{ background: "#d73027" }} /> {language === "en" ? "Higher" : "Більше"}</span><span>{language === "en" ? `Matched cases: ${choroplethAggregation.matchedCases}/${filtered.length} · communities: ${choroplethAggregation.matchedCommunities}/${choroplethBoundaryKeys.length}` : `Зіставлено випадків: ${choroplethAggregation.matchedCases}/${filtered.length} · громад: ${choroplethAggregation.matchedCommunities}/${choroplethBoundaryKeys.length}`}</span><span>{language === "en" ? `Maximum: ${choroplethMaximum}` : `Максимум: ${choroplethMaximum}`}</span></div>}
             </div>
             {filteredRegistryRecords.some((record) => record.registryId === "healthcare") && <div className="facility-map-legend"><span><i className="legend-hospital">✚</i> Лікарні</span><span><i className="legend-primary">⌂</i> Первинна допомога</span><span><i className="legend-dental">✦</i> Стоматології</span><span><i className="legend-emergency">✚</i> Екстрена допомога</span><span><i className="legend-laboratory">⚗</i> Лабораторії</span><span><i className="legend-clinic">●</i> Приватні центри</span></div>}
             {intersectionResultLayerId && gisLayers.some((layer) => layer.id === intersectionResultLayerId) && (() => {
