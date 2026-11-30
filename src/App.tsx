@@ -1776,7 +1776,7 @@ export default function App() {
                     const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
                     layer.bindTooltip(showHromadaChoropleth ? name : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
-                      ? { permanent: true, direction: "center", className: "hromada-name-label", opacity: 0.95 }
+                      ? { permanent: true, direction: "center", className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
                       : { sticky: true });
                     layer.on("click", () => {
                       const match = hromadas.find((item) => item !== "Усі громади" &&
