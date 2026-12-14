@@ -7,8 +7,6 @@ export type PopulationRecord = {
   updated_at: string;
 };
 
-const DEFAULT_SOURCE = "Паспортизація територіальних громад (наданий файл naselennya_gromad_ternopilska_oblast_2022.xlsx; дата стану у файлі не зазначена)";
-
 export const DEFAULT_POPULATION: PopulationRecord[] = [
   {
     "community": "Кременецька",
