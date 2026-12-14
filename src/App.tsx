@@ -1876,7 +1876,7 @@ export default function App() {
                     const polygonParts = geometry?.type === "MultiPolygon"
                       ? geometry.coordinates
                       : geometry?.type === "Polygon" ? [geometry.coordinates] : [];
-                    const mainPolygon = polygonParts.reduce((largest, polygon) => {
+                    const mainPolygon = polygonParts.reduce<{ ring: number[][]; area: number }>((largest, polygon) => {
                       const ring = polygon?.[0] ?? [];
                       const area = Math.abs(ring.reduce((sum, point, index) => {
                         const next = ring[(index + 1) % ring.length];
