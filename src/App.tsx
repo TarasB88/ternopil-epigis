@@ -8,6 +8,7 @@ import * as XLSX from "xlsx";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { REGISTRIES } from "./domain/registries";
+import { DEFAULT_POPULATION, type PopulationRecord } from "./data/population";
 
 type GISLayer = { id: string; name: string; category: string; visible: boolean; data: any; source: string; importedAt: string; };
 type RegistryRecord = { id: string; registryId: string; values: Record<string, string | number>; latitude: number; longitude: number; createdAt: string; };
@@ -310,9 +311,9 @@ function resolveHromadaKey(value: unknown, boundaryKeys: string[]): string | nul
   return matches.length === 1 ? matches[0] : null;
 }
 
-function hromadaChoroplethColor(count: number, minimum: number, maximum: number): string {
-  if (count <= 0 || maximum <= 0) return "#e6e9e7";
-  if (maximum === minimum) return "#fdae61";
+function hromadaChoroplethColor(count: number, minimum: number, maximum: number, includeZero = false): string {
+  if (!Number.isFinite(count) || (!includeZero && count <= 0) || (!includeZero && maximum <= 0)) return "#e6e9e7";
+  if (maximum === minimum) return includeZero ? "#2ca25f" : "#fdae61";
   const stops = [
     { at: 0, color: [44, 162, 95] },
     { at: 0.33, color: [254, 224, 139] },
@@ -913,6 +914,7 @@ export default function App() {
     }
   }, [language]);
   const [cases, setCases] = useState<CaseRecord[]>(() => { try { const saved = localStorage.getItem("ternopil-epigis-cases-v1"); return saved ? JSON.parse(saved) as CaseRecord[] : DEMO_CASES; } catch { return DEMO_CASES; } });
+  const [populationData, setPopulationData] = useState<PopulationRecord[]>(() => { try { const saved = localStorage.getItem("ternopil-epigis-population-v1"); return saved ? JSON.parse(saved) as PopulationRecord[] : DEFAULT_POPULATION; } catch { return DEFAULT_POPULATION; } });
   const [gisLayers, setGisLayers] = useState<GISLayer[]>(() => {
     try { const saved = localStorage.getItem("ternopil-epigis-layers-v1"); return saved ? JSON.parse(saved) as GISLayer[] : []; } catch { return []; }
   });
@@ -945,6 +947,7 @@ export default function App() {
   const [mapBaseLayer, setMapBaseLayer] = useState<"street" | "satellite">("street");
   const [showOutsideMask, setShowOutsideMask] = useState(false);
   const [showHromadaChoropleth, setShowHromadaChoropleth] = useState(false);
+  const [choroplethMetric, setChoroplethMetric] = useState<"absolute" | "rate">("absolute");
   const [showCaseMarkers, setShowCaseMarkers] = useState(true);
   const mapExportRef = useRef<HTMLDivElement>(null);
   const [activeRegistryId, setActiveRegistryId] = useState("healthcare");
@@ -982,6 +985,10 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem("ternopil-epigis-cases-v1", JSON.stringify(cases)); } catch { setLayerMessage("Не вдалося зберегти випадки: сховище браузера переповнене або недоступне."); }
   }, [cases]);
+
+  useEffect(() => {
+    try { localStorage.setItem("ternopil-epigis-population-v1", JSON.stringify(populationData)); } catch { setLayerMessage("Не вдалося зберегти чисельність населення: сховище браузера переповнене або недоступне."); }
+  }, [populationData]);
 
   useEffect(() => { localStorage.setItem("ternopil-epigis-case-marker-scale", String(caseMarkerScale)); }, [caseMarkerScale]);
 
@@ -1055,9 +1062,23 @@ export default function App() {
     return { counts, matchedCases, unmatchedCases, matchedCommunities };
   }, [filtered, choroplethBoundaryKeys]);
   const choroplethCounts = choroplethAggregation.counts;
-  const choroplethValues = Array.from(choroplethCounts.values()).filter((count) => count > 0);
+  const populationByCommunity = useMemo(() => {
+    const values = new Map<string, number>();
+    populationData.forEach((item) => values.set(normalizeHromadaName(item.community), item.population));
+    return values;
+  }, [populationData]);
+  const choroplethRates = useMemo(() => {
+    const rates = new Map<string, number | null>();
+    choroplethCounts.forEach((count, key) => {
+      const population = populationByCommunity.get(key);
+      rates.set(key, population && population > 0 ? count / population * 100000 : null);
+    });
+    return rates;
+  }, [choroplethCounts, populationByCommunity]);
+  const choroplethValues = Array.from((choroplethMetric === "rate" ? choroplethRates : choroplethCounts).values()).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   const choroplethMinimum = choroplethValues.length ? Math.min(...choroplethValues) : 0;
   const choroplethMaximum = choroplethValues.length ? Math.max(...choroplethValues) : 0;
+  const populationReferenceYear = populationData.find((item) => item.population_year)?.population_year ?? 2022;
   const confirmed = filtered.filter((item) => item.status === "Підтверджено").length;
   const locations = new Set(filtered.map((item) => item.hromada)).size;
   const activeDiseases = new Set(filtered.map((item) => item.disease)).size;
@@ -1119,6 +1140,45 @@ export default function App() {
         : isLegacySingleSheet
           ? readRows(workbook.SheetNames[0], caseHeaderGroups)
           : null;
+      const populationRows = readRows("Населення громад", [["community", "громада", "територіальна громада"], ["population", "населення", "чисельність населення"]], ["Population", "Усі громади"]);
+      let populationUpdated = false;
+      let populationImportedCount = 0;
+      let populationImportWarning = "";
+      if (populationRows !== null) {
+        const seenPopulation = new Set<string>();
+        let duplicatePopulation = false;
+        const parsedPopulation = populationRows.map((row) => {
+          const get = (...aliases: string[]) => {
+            const wanted = aliases.map(normalizeHeaderKey);
+            const key = Object.keys(row).find((candidate) => wanted.some((alias) => normalizeHeaderKey(candidate) === alias || (alias.length >= 5 && normalizeHeaderKey(candidate).startsWith(alias))));
+            return key === undefined ? undefined : row[key];
+          };
+          const community = String(get("community", "громада", "територіальна громада", "назва громади") ?? "").trim();
+          const population = parseSpreadsheetNumber(get("population", "населення", "чисельність населення", "чисельність населення осіб"));
+          if (!community || !Number.isFinite(population) || population < 0) return null;
+          const key = normalizeHromadaName(community);
+          if (seenPopulation.has(key)) duplicatePopulation = true;
+          seenPopulation.add(key);
+          const yearValue = parseSpreadsheetNumber(get("population_year", "рік показника", "рік"));
+          return {
+            community,
+            district: String(get("district", "район") ?? "").trim(),
+            population: Math.round(population),
+            population_year: Number.isFinite(yearValue) ? Math.round(yearValue) : 2022,
+            source: String(get("source", "джерело") ?? "Паспортизація територіальних громад (наданий файл; дата стану не зазначена)").trim(),
+            updated_at: String(get("updated_at", "дата оновлення") ?? "").trim()
+          } as PopulationRecord;
+        }).filter((item): item is PopulationRecord => item !== null);
+        if (parsedPopulation.length > 0 && !duplicatePopulation) {
+          setPopulationData(parsedPopulation);
+          populationUpdated = true;
+          populationImportedCount = parsedPopulation.length;
+        } else if (duplicatePopulation) {
+          populationImportWarning = " Аркуш «Населення громад» містить дублікати назв; попередні дані населення збережено.";
+        } else {
+          populationImportWarning = " Аркуш «Населення громад» знайдено, але не знайдено коректних рядків; попередні дані населення збережено.";
+        }
+      }
       let caseCount = 0;
       let invalidCases = 0;
       let casesUpdated = false;
@@ -1279,7 +1339,7 @@ export default function App() {
         }
       }
 
-      if (caseRows === null && replacedRegistryIds.length === 0 && geoRows === null) {
+      if (caseRows === null && replacedRegistryIds.length === 0 && geoRows === null && populationRows === null) {
         setMessage("У книзі не знайдено аркушів, сумісних з імпортом EpiGIS.");
         return;
       }
@@ -1293,7 +1353,8 @@ export default function App() {
         : invalidLayers > 0
           ? " Геошари не оновлено через помилки GeoJSON; попередні шари збережено."
           : " Геошари: " + importedLayers + " шарів.";
-      setMessage("Імпорт завершено." + caseSummary + registrySummary + layerSummary +
+      const populationSummary = populationUpdated ? " Населення громад: оновлено " + populationImportedCount + " записів." : " Населення громад не змінювалося.";
+      setMessage("Імпорт завершено." + caseSummary + registrySummary + layerSummary + populationSummary + populationImportWarning +
         (invalidRegistryRows || invalidLayers ? " Некоректні рядки реєстрів/геошарів: " + invalidRegistryRows + "/" + invalidLayers + "." : "") +
         caseImportWarning + " Дані збережено в локальному сховищі цього браузера.");
     } catch {
@@ -1580,6 +1641,10 @@ export default function App() {
       : [["CASE-0001", "Хвороба Лайма", "2026-05-12", "Тернопільська міська", "Тернопіль", 49.5535, 25.5948, "Підтверджено", 42, "Ж", "Приклад — замінити даними"]];
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...savedCases]), "Cases");
 
+    const populationHeaders = ["community", "district", "population", "population_year", "source", "updated_at"];
+    const populationRows = populationData.map((item) => populationHeaders.map((key) => item[key as keyof PopulationRecord] ?? ""));
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([populationHeaders, ...populationRows]), "Населення громад");
+
     REGISTRIES.forEach((registry) => {
       const headers = ["record_id", ...registry.fields.map((field) => field.key), "latitude", "longitude", "created_at"];
       const rows = registryRecords.filter((record) => record.registryId === registry.id).map((record) =>
@@ -1605,6 +1670,7 @@ export default function App() {
     const infoRows = language === "en" ? [
       ["Sheet", "Purpose", "Completion rules"],
       ["Cases", "Infectious disease cases", "Required fields: disease, date, hromada, latitude, longitude. Optional markerColor and markerIcon columns store each case map symbol and color."],
+      ["Населення громад", "Community population denominators", "Edit population values; one row per hromada. population_year and source document the denominator. Re-import the workbook to refresh relative indicators."],
       ...REGISTRIES.map((registry) => [REGISTRY_SHEET_NAMES[registry.id], UI_TRANSLATIONS[registry.label] ?? registry.label, "One row per feature. Required fields are defined in the relevant registry; latitude and longitude are required."]),
       ["GeoLayers", "GeoJSON layers, water pipelines, boundaries, buffers, manually drawn features and spatial analysis results", "System-managed sheet. GeoJSON is stored in chunks in the geojson_chunk column; do not edit this sheet manually."],
       ["Updates", "Workbook as a working data store", "Download the workbook, add or edit records, then import it into EpiGIS. Only datasets with populated worksheets are imported; empty worksheets do not clear existing data."],
@@ -1613,6 +1679,7 @@ export default function App() {
     ] : [
       ["Аркуш", "Призначення", "Правила заповнення"],
       ["Cases", "Випадки інфекційної захворюваності", "Обов’язкові поля: disease, date, hromada, latitude, longitude. Необов’язкові поля markerColor і markerIcon зберігають колір та символ точки випадку на карті."],
+      ["Населення громад", "Знаменники чисельності населення для відносних показників", "Один рядок — одна громада. Редагуй population; рік і джерело зберігай у відповідних колонках. Після змін повторно імпортуй книгу в EpiGIS."],
       ...REGISTRIES.map((registry) => [REGISTRY_SHEET_NAMES[registry.id], registry.label, "Один рядок — один об’єкт. Обов’язкові поля визначені у відповідному реєстрі; координати latitude/longitude обов’язкові."]),
       ["GeoLayers", "GeoJSON-шари, водогони, трубопроводи, межі, буфери, ручні об'єкти та результати просторового аналізу", "Службовий аркуш. GeoJSON зберігається фрагментами у колонці geojson_chunk; не змінюй цей аркуш вручну."],
       ["Оновлення", "Книга є робочим файловим сховищем", "Завантаж книгу, додай або відредагуй записи, потім імпортуй її в EpiGIS. Імпортуються лише ті набори даних, аркуші яких містять заповнені рядки; порожні аркуші не очищують сховище."],
@@ -1627,6 +1694,7 @@ export default function App() {
     const dictionaryRows: unknown[][] = language === "en" ? [
       ["Sheet", "Excel field", "Field label", "Data type", "Required", "Allowed values / notes"],
       ...TEMPLATE_HEADERS.map((key) => ["Cases", key, key, key === "latitude" || key === "longitude" || key === "age" ? "Number" : key === "date" ? "Date YYYY-MM-DD" : "Text", ["disease", "date", "hromada", "latitude", "longitude"].includes(key) ? "Yes" : "No", "The existing Cases sheet structure is preserved."]),
+      ...[["community","Community","Text"],["district","District","Text"],["population","Population (persons)","Integer"],["population_year","Population year","Integer"],["source","Source","Text"],["updated_at","Last updated","Date"]].map(([key,label,type]) => ["Населення громад",key,label,type,key === "community" || key === "population" ? "Yes" : "No","Edit population values and re-import the workbook."]),
       ...REGISTRIES.flatMap((registry) => [
         ...registry.fields.map((field) => [REGISTRY_SHEET_NAMES[registry.id], field.key, UI_TRANSLATIONS[field.label] ?? field.label, workbookFieldType(field.type), field.required ? "Yes" : "No", (field.options ?? []).join(" / ")]),
         [REGISTRY_SHEET_NAMES[registry.id], "latitude", "Latitude", "Number", "Yes", "WGS84 decimal degrees, from -90 to 90"],        [REGISTRY_SHEET_NAMES[registry.id], "longitude", "Longitude", "Number", "Yes", "WGS84 decimal degrees, from -180 to 180"],
@@ -1639,6 +1707,7 @@ export default function App() {
     ] : [
       ["Аркуш", "Поле Excel", "Назва поля", "Тип даних", "Обов’язкове", "Допустимі значення / пояснення"],
       ...TEMPLATE_HEADERS.map((key) => ["Cases", key, key, key === "latitude" || key === "longitude" || key === "age" ? "Число" : key === "date" ? "Дата YYYY-MM-DD" : "Текст", ["disease", "date", "hromada", "latitude", "longitude"].includes(key) ? "Так" : "Ні", "Зберігається чинна структура аркуша Cases"]),
+      ...[["community","Громада","Текст"],["district","Район","Текст"],["population","Населення (осіб)","Ціле число"],["population_year","Рік показника","Ціле число"],["source","Джерело","Текст"],["updated_at","Дата оновлення","Дата"]].map(([key,label,type]) => ["Населення громад",key,label,type,key === "community" || key === "population" ? "Так" : "Ні","Редагуй чисельність і повторно імпортуй книгу."]),
       ...REGISTRIES.flatMap((registry) => [
         ...registry.fields.map((field) => [REGISTRY_SHEET_NAMES[registry.id], field.key, field.label, field.type, field.required ? "Так" : "Ні", (field.options ?? []).join(" / ")]),
         [REGISTRY_SHEET_NAMES[registry.id], "latitude", "Широта", "Число", "Так", "Десяткові градуси WGS84, від -90 до 90"],
@@ -1741,7 +1810,7 @@ export default function App() {
           </aside>
 
           <section ref={mapSectionRef} className={mapFullscreen ? "map-section map-section--fullscreen" : "map-section"}>
-            <div className="map-toolbar"> <div className="map-toolbar-heading"><strong>Географічний огляд</strong><span>{language === "en" ? `${filtered.length + filteredRegistryRecords.length} point records` : `${filtered.length + filteredRegistryRecords.length} записів`}</span><span className="map-chip"><span className="pulse-dot" /> {language === "en" ? "Online" : "Онлайн"}</span></div> <div className="map-management-actions">  <div className="map-control-group map-display-group"><span className="map-control-group-label">{language === "en" ? "Display" : "Вигляд"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "Base map" : "Тип карти"}><Layers3 size={14} /><select className="map-export-select map-layer-select" aria-label={language === "en" ? "Map type" : "Тип карти"} value={mapBaseLayer} onChange={(event) => setMapBaseLayer(event.target.value as typeof mapBaseLayer)}><option value="street">{language === "en" ? "Street" : "Вулична"}</option><option value="satellite">{language === "en" ? "Satellite" : "Супутник"}</option></select></label>   <button type="button" className={showOutsideMask ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowOutsideMask((value) => !value)} aria-pressed={showOutsideMask} title={translateUI(showOutsideMask ? "Показати всю карту" : "Затінити за межами області", language)}><ShieldCheck size={15} /><span>{language === "en" ? (showOutsideMask ? "Mask on" : "Mask off") : (showOutsideMask ? "Маска: увімк." : "Маска: вимк.")}</span></button>   <button type="button" className={showHromadaChoropleth ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowHromadaChoropleth((value) => !value)} aria-pressed={showHromadaChoropleth} disabled={!hromadaBoundaries} title={language === "en" ? "Color communities by case counts in the current filtered selection" : "Зафарбувати громади за кількістю випадків у поточній вибірці"}><Activity size={15} /><span>{language === "en" ? (showHromadaChoropleth ? "Cases: on" : "Cases by community") : (showHromadaChoropleth ? "Випадки: увімк." : "Випадки по громадах")}</span></button>   {showHromadaChoropleth && <button type="button" className={showCaseMarkers ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowCaseMarkers((value) => !value)} aria-pressed={showCaseMarkers} title={language === "en" ? "Show or hide individual case markers" : "Показати або приховати точки окремих випадків"}><MapPin size={15} /><span>{language === "en" ? (showCaseMarkers ? "Cases visible" : "Show cases") : (showCaseMarkers ? "Точки: показані" : "Показати випадки")}</span></button>}   <button type="button" className="button button-light map-fullscreen-button" onClick={toggleMapFullscreen} aria-label={mapFullscreen ? (language === "en" ? "Exit full screen map" : "Вийти з повноекранного режиму") : (language === "en" ? "Expand map to full screen" : "Розгорнути карту на весь екран")} title={mapFullscreen ? (language === "en" ? "Exit full screen" : "Згорнути карту") : (language === "en" ? "Full screen" : "На весь екран")}>{mapFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span>{mapFullscreen ? (language === "en" ? "Exit" : "Згорнути") : (language === "en" ? "Full screen" : "На весь екран")}</span></button>  </div></div>  <div className="map-control-group map-marker-size-group"><span className="map-control-group-label">{language === "en" ? "Case symbols" : "Позначки випадків"}</span><div className="map-control-group-controls"><label className="map-select-control" title={language === "en" ? "Case marker size" : "Розмір позначок випадків"}><MapPin size={14} /><select className="map-export-select map-marker-size-select" aria-label={language === "en" ? "Case marker size" : "Розмір позначок випадків"} value={caseMarkerScale} onChange={(event) => setCaseMarkerScale(Number(event.target.value) as 0.75 | 1 | 1.25 | 1.5)}><option value={0.75}>{language === "en" ? "Small" : "Малий"}</option><option value={1}>{language === "en" ? "Normal" : "Звичайний"}</option><option value={1.25}>{language === "en" ? "Large" : "Великий"}</option><option value={1.5}>{language === "en" ? "Extra large" : "Дуже великий"}</option></select></label></div></div>  <div className="map-control-group map-export-group"><span className="map-control-group-label">{language === "en" ? "Export" : "Експорт"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "File format" : "Формат файлу"}><FileSpreadsheet size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export format" : "Формат експорту карти"} value={mapExportFormat} onChange={(event) => setMapExportFormat(event.target.value as "png" | "jpeg" | "pdf")}><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="pdf">PDF</option></select></label>   <label className="map-select-control map-resolution-control" title={language === "en" ? "Export resolution" : "Роздільна здатність"}><Activity size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export resolution" : "Роздільна здатність експорту"} value={mapExportScale} onChange={(event) => setMapExportScale(Number(event.target.value) as 2 | 3 | 4)}><option value={2}>2×</option><option value={3}>3×</option><option value={4}>4×</option></select></label>   <button className="button button-primary map-export-button" onClick={exportMapImage} disabled={mapExporting}><Download size={15} /><span>{mapExporting ? (language === "en" ? "Creating…" : "Створення…") : (language === "en" ? "Save" : "Зберегти")}</span></button>  </div></div> </div></div><div className="map-wrap" ref={mapExportRef}>
+            <div className="map-toolbar"> <div className="map-toolbar-heading"><strong>Географічний огляд</strong><span>{language === "en" ? `${filtered.length + filteredRegistryRecords.length} point records` : `${filtered.length + filteredRegistryRecords.length} записів`}</span><span className="map-chip"><span className="pulse-dot" /> {language === "en" ? "Online" : "Онлайн"}</span></div> <div className="map-management-actions">  <div className="map-control-group map-display-group"><span className="map-control-group-label">{language === "en" ? "Display" : "Вигляд"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "Base map" : "Тип карти"}><Layers3 size={14} /><select className="map-export-select map-layer-select" aria-label={language === "en" ? "Map type" : "Тип карти"} value={mapBaseLayer} onChange={(event) => setMapBaseLayer(event.target.value as typeof mapBaseLayer)}><option value="street">{language === "en" ? "Street" : "Вулична"}</option><option value="satellite">{language === "en" ? "Satellite" : "Супутник"}</option></select></label>   <button type="button" className={showOutsideMask ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowOutsideMask((value) => !value)} aria-pressed={showOutsideMask} title={translateUI(showOutsideMask ? "Показати всю карту" : "Затінити за межами області", language)}><ShieldCheck size={15} /><span>{language === "en" ? (showOutsideMask ? "Mask on" : "Mask off") : (showOutsideMask ? "Маска: увімк." : "Маска: вимк.")}</span></button>   <button type="button" className={showHromadaChoropleth ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowHromadaChoropleth((value) => !value)} aria-pressed={showHromadaChoropleth} disabled={!hromadaBoundaries} title={language === "en" ? "Color communities by epidemiological indicator" : "Зафарбувати громади за епідеміологічним показником"}><Activity size={15} /><span>{language === "en" ? (showHromadaChoropleth ? "Indicator: on" : "Indicator by community") : (showHromadaChoropleth ? "Показник: увімк." : "Показник по громадах")}</span></button> {showHromadaChoropleth && <label className="map-select-control" title={language === "en" ? "Map indicator" : "Показник для карти"}><Activity size={14} /><select className="map-export-select map-layer-select" aria-label={language === "en" ? "Map indicator" : "Показник для карти"} value={choroplethMetric} onChange={(event) => setChoroplethMetric(event.target.value as "absolute" | "rate")}><option value="absolute">{language === "en" ? "Absolute cases" : "Абсолютні числа"}</option><option value="rate">{language === "en" ? `Per 100,000 population (${populationReferenceYear})` : `На 100 тис. населення (${populationReferenceYear} р.)`}</option></select></label>}   {showHromadaChoropleth && <button type="button" className={showCaseMarkers ? "button button-light map-mask-button active" : "button button-light map-mask-button"} onClick={() => setShowCaseMarkers((value) => !value)} aria-pressed={showCaseMarkers} title={language === "en" ? "Show or hide individual case markers" : "Показати або приховати точки окремих випадків"}><MapPin size={15} /><span>{language === "en" ? (showCaseMarkers ? "Cases visible" : "Show cases") : (showCaseMarkers ? "Точки: показані" : "Показати випадки")}</span></button>}   <button type="button" className="button button-light map-fullscreen-button" onClick={toggleMapFullscreen} aria-label={mapFullscreen ? (language === "en" ? "Exit full screen map" : "Вийти з повноекранного режиму") : (language === "en" ? "Expand map to full screen" : "Розгорнути карту на весь екран")} title={mapFullscreen ? (language === "en" ? "Exit full screen" : "Згорнути карту") : (language === "en" ? "Full screen" : "На весь екран")}>{mapFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span>{mapFullscreen ? (language === "en" ? "Exit" : "Згорнути") : (language === "en" ? "Full screen" : "На весь екран")}</span></button>  </div></div>  <div className="map-control-group map-marker-size-group"><span className="map-control-group-label">{language === "en" ? "Case symbols" : "Позначки випадків"}</span><div className="map-control-group-controls"><label className="map-select-control" title={language === "en" ? "Case marker size" : "Розмір позначок випадків"}><MapPin size={14} /><select className="map-export-select map-marker-size-select" aria-label={language === "en" ? "Case marker size" : "Розмір позначок випадків"} value={caseMarkerScale} onChange={(event) => setCaseMarkerScale(Number(event.target.value) as 0.75 | 1 | 1.25 | 1.5)}><option value={0.75}>{language === "en" ? "Small" : "Малий"}</option><option value={1}>{language === "en" ? "Normal" : "Звичайний"}</option><option value={1.25}>{language === "en" ? "Large" : "Великий"}</option><option value={1.5}>{language === "en" ? "Extra large" : "Дуже великий"}</option></select></label></div></div>  <div className="map-control-group map-export-group"><span className="map-control-group-label">{language === "en" ? "Export" : "Експорт"}</span><div className="map-control-group-controls">   <label className="map-select-control" title={language === "en" ? "File format" : "Формат файлу"}><FileSpreadsheet size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export format" : "Формат експорту карти"} value={mapExportFormat} onChange={(event) => setMapExportFormat(event.target.value as "png" | "jpeg" | "pdf")}><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="pdf">PDF</option></select></label>   <label className="map-select-control map-resolution-control" title={language === "en" ? "Export resolution" : "Роздільна здатність"}><Activity size={14} /><select className="map-export-select" aria-label={language === "en" ? "Export resolution" : "Роздільна здатність експорту"} value={mapExportScale} onChange={(event) => setMapExportScale(Number(event.target.value) as 2 | 3 | 4)}><option value={2}>2×</option><option value={3}>3×</option><option value={4}>4×</option></select></label>   <button className="button button-primary map-export-button" onClick={exportMapImage} disabled={mapExporting}><Download size={15} /><span>{mapExporting ? (language === "en" ? "Creating…" : "Створення…") : (language === "en" ? "Save" : "Зберегти")}</span></button>  </div></div> </div></div><div className="map-wrap" ref={mapExportRef}>
               <MapContainer center={[49.45, 25.55]} zoom={8} zoomDelta={0.25} zoomSnap={0.25} wheelPxPerZoomLevel={120} scrollWheelZoom preferCanvas={true} className="leaflet-map">
                 <DrawController mode={drawMode} onMapClick={handleMapDrawClick} />
                 {drawMode === "line" && drawPoints.length > 0 && <Polyline positions={drawPoints} pathOptions={{ color: "#d97706", dashArray: "5 5" }} />}
@@ -1753,18 +1822,21 @@ export default function App() {
 
                 <OutsideRegionMask boundaries={hromadaBoundaries} visible={showOutsideMask} />
                 {hromadaBoundaries && <GeoJSON
-                  key={`hromadas-${showHromadaChoropleth ? "choropleth" : "plain"}-${Array.from(choroplethCounts.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => `${name}:${count}`).join("|")}`}
+                  key={`hromadas-${showHromadaChoropleth ? "choropleth" : "plain"}-${choroplethMetric}-${Array.from(choroplethCounts.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => `${name}:${count}`).join("|")}-${populationData.map((item) => `${item.community}:${item.population}`).join("|")}`}
                   data={hromadaBoundaries}
                   style={(feature) => {
                     const boundaryName = String(feature?.properties?.ADM3_UA ?? "");
                     const isSelected = selectedHromadas.some((item) => boundaryName === item || boundaryName.replace(/ громада$/i, "") === item.replace(/ громада$/i, ""));
                     const boundaryKey = resolveHromadaKey(boundaryName, choroplethBoundaryKeys);
                     const caseCount = boundaryKey ? (choroplethCounts.get(boundaryKey) ?? 0) : 0;
+                    const population = boundaryKey ? populationByCommunity.get(boundaryKey) : undefined;
+                    const rate = population && population > 0 ? caseCount / population * 100000 : null;
+                    const mapValue = choroplethMetric === "rate" ? rate : caseCount;
                     return {
                       color: isSelected ? "#0f766e" : showHromadaChoropleth ? "#52665a" : "#315b73",
                       weight: isSelected ? 3 : showHromadaChoropleth ? 1 : 1.2,
                       opacity: 0.95,
-                      fillColor: showHromadaChoropleth ? hromadaChoroplethColor(caseCount, choroplethMinimum, choroplethMaximum) : (isSelected ? "#14b8a6" : "#78a6b8"),
+                      fillColor: showHromadaChoropleth ? (mapValue === null ? "#e6e9e7" : hromadaChoroplethColor(mapValue, choroplethMinimum, choroplethMaximum, choroplethMetric === "rate")) : (isSelected ? "#14b8a6" : "#78a6b8"),
                       fillOpacity: showHromadaChoropleth ? 0.78 : (isSelected ? 0.22 : 0.07)
                     };
                   }}
@@ -1773,9 +1845,14 @@ export default function App() {
                     const district = String(feature?.properties?.ADM2_UA ?? "");
                     const boundaryKey = resolveHromadaKey(name, choroplethBoundaryKeys);
                     const caseCount = boundaryKey ? (choroplethCounts.get(boundaryKey) ?? 0) : 0;
+                    const population = boundaryKey ? populationByCommunity.get(boundaryKey) : undefined;
+                    const rate = population && population > 0 ? caseCount / population * 100000 : null;
                     const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
+                    const indicatorLabel = choroplethMetric === "rate"
+                      ? rate === null ? (language === "en" ? "population missing" : "немає населення") : `${rate.toFixed(1)} / 100,000`
+                      : countLabel;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
-                    layer.bindTooltip(showHromadaChoropleth ? name : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
+                    layer.bindTooltip(showHromadaChoropleth ? `${name} · ${indicatorLabel}` : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
                       ? { permanent: true, direction: "center", className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
                       : { sticky: true });
                     layer.on("click", () => {
