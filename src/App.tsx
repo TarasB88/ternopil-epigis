@@ -66,13 +66,23 @@ const REGISTRY_SHEET_NAMES: Record<string, string> = { healthcare: "Healthcare",
 const GEO_LAYERS_SHEET = "GeoLayers";
 const CASE_REGISTRY = { id: "cases", label: "Реєстр випадків", description: "Випадки інфекційних захворювань. Дані ведуться в окремому реєстрі випадків і на аркуші Cases; не змішуються з предметними реєстрами.", geometry: "Point" as const, fields: [] };
 
+function normalizeCaseCoordinatePair(firstValue: unknown, secondValue: unknown): [number, number] | null {
+  const first = parseSpreadsheetNumber(firstValue);
+  const second = parseSpreadsheetNumber(secondValue);
+  if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+
+  // Accept both latitude/longitude and the common reversed longitude/latitude order.
+  if (first >= 44 && first <= 53 && second >= 20 && second <= 42) return [first, second];
+  if (second >= 44 && second <= 53 && first >= 20 && first <= 42) return [second, first];
+  return null;
+}
+
 function caseCoordinates(item: CaseRecord): [number, number] | null {
-  // Older browser storage and some spreadsheet imports may retain coordinates as strings.
-  const latitude = parseSpreadsheetNumber(item.latitude);
-  const longitude = parseSpreadsheetNumber(item.longitude);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      latitude < 44 || latitude > 53 || longitude < 20 || longitude > 42) return null;
-  return [latitude, longitude];
+  // Support current records and older localStorage/import schemas using lat/lon keys.
+  const legacy = item as CaseRecord & Record<string, unknown>;
+  const latitude = item.latitude ?? legacy.lat ?? legacy.Latitude ?? legacy["Широта"];
+  const longitude = item.longitude ?? legacy.lon ?? legacy.lng ?? legacy.Longitude ?? legacy["Довгота"];
+  return normalizeCaseCoordinatePair(latitude, longitude);
 }
 
 function FitToCases({ cases }: { cases: CaseRecord[] }) {
@@ -384,14 +394,14 @@ function toCase(row: Record<string, unknown>, index: number): CaseRecord | null 
   };
   const rawLatitude = get("latitude", "lat", "широта", "координата широти", "широта gps");
   const rawLongitude = get("longitude", "lon", "lng", "довгота", "координата довготи", "довгота gps");
-  const latitude = parseSpreadsheetNumber(rawLatitude);
-  const longitude = parseSpreadsheetNumber(rawLongitude);
+  const coordinates = normalizeCaseCoordinatePair(rawLatitude, rawLongitude);
+  const latitude = coordinates?.[0] ?? Number.NaN;
+  const longitude = coordinates?.[1] ?? Number.NaN;
   const disease = String(get("disease", "нозологія", "діагноз", "final_diagnosis", "інфекційне захворювання", "назва нозології") ?? "").trim();
   const date = normalizeDate(get("date", "дата", "дата захворювання", "onset_date", "дата початку", "дата реєстрації"));  const hromada = String(get("hromada", "громада", "територія", "територіальна громада", "назва громади", "отг") ?? "").trim() || "Не визначено";
   // Keep epidemiological records even when location coordinates are absent or incomplete.
   if (!disease || !date) return null;
-  const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude) &&
-    latitude >= 44 && latitude <= 53 && longitude >= 20 && longitude <= 42;
+  const hasCoordinates = coordinates !== null;
   const rawAge = get("age", "вік");
   const parsedAge = rawAge === undefined ? Number.NaN : parseSpreadsheetNumber(rawAge);
   return {
