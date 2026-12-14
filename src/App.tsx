@@ -1874,7 +1874,7 @@ export default function App() {
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
                     const isMonastyryska = /монастириськ/i.test(name);
                     layer.bindTooltip(showHromadaChoropleth ? `${name} · ${indicatorLabel}` : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
-                      ? { permanent: true, direction: "center", offset: isMonastyryska ? [0, -24] : [0, 0], className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
+                      ? { permanent: true, direction: "center", offset: isMonastyryska ? [0, -40] : [0, 0], className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
                       : { sticky: true });
                     layer.on("click", () => {
                       const match = hromadas.find((item) => item !== "Усі громади" &&
