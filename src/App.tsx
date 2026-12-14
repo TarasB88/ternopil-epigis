@@ -1876,14 +1876,20 @@ export default function App() {
                     const polygonParts = geometry?.type === "MultiPolygon"
                       ? geometry.coordinates
                       : geometry?.type === "Polygon" ? [geometry.coordinates] : [];
-                    const mainPolygon = polygonParts.reduce<{ ring: [number, number][]; area: number }>((largest, polygon) => {
+                    const mainPolygon: { ring: [number, number][]; area: number } = { ring: [], area: 0 };
+                    polygonParts.forEach((polygon: [number, number][][]) => {
                       const ring = (polygon?.[0] ?? []) as [number, number][];
-                      const area = Math.abs(ring.reduce((sum, point, index) => {
+                      let area = 0;
+                      ring.forEach((point, index) => {
                         const next = ring[(index + 1) % ring.length];
-                        return next ? sum + point[0] * next[1] - next[0] * point[1] : sum;
-                      }, 0));
-                      return area > largest.area ? { ring, area } : largest;
-                    }, { ring: [], area: 0 });
+                        if (next) area += point[0] * next[1] - next[0] * point[1];
+                      });
+                      area = Math.abs(area);
+                      if (area > mainPolygon.area) {
+                        mainPolygon.ring = ring;
+                        mainPolygon.area = area;
+                      }
+                    });
                     const mainPolygonCenter = mainPolygon.ring.length > 2
                       ? L.latLngBounds(mainPolygon.ring.map(([longitude, latitude]) => [latitude, longitude] as [number, number])).getCenter()
                       : null;
