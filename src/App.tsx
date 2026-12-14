@@ -1873,9 +1873,27 @@ export default function App() {
                       : countLabel;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
                     const isMonastyryska = /монастириськ/i.test(name);
+                    const geometry = feature?.geometry;
+                    const polygonParts = geometry?.type === "MultiPolygon"
+                      ? geometry.coordinates
+                      : geometry?.type === "Polygon" ? [geometry.coordinates] : [];
+                    const mainPolygon = polygonParts.reduce((largest, polygon) => {
+                      const ring = polygon?.[0] ?? [];
+                      const area = Math.abs(ring.reduce((sum, point, index) => {
+                        const next = ring[(index + 1) % ring.length];
+                        return next ? sum + point[0] * next[1] - next[0] * point[1] : sum;
+                      }, 0));
+                      return area > largest.area ? { ring, area } : largest;
+                    }, { ring: [], area: 0 });
+                    const mainPolygonCenter = mainPolygon.ring.length > 2
+                      ? L.latLngBounds(mainPolygon.ring.map(([longitude, latitude]) => [latitude, longitude] as [number, number])).getCenter()
+                      : null;
                     layer.bindTooltip(showHromadaChoropleth ? `${name} · ${indicatorLabel}` : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
-                      ? { permanent: true, direction: "center", offset: isMonastyryska ? [0, -40] : [0, 0], className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
+                      ? { permanent: true, direction: "center", offset: [0, 0], className: "hromada-name-label leaflet-tooltip-transparent", opacity: 1 }
                       : { sticky: true });
+                    if (isMonastyryska && showHromadaChoropleth && mainPolygonCenter) {
+                      layer.on("add", () => layer.openTooltip(mainPolygonCenter));
+                    }
                     layer.on("click", () => {
                       const match = hromadas.find((item) => item !== "Усі громади" &&
                         (item.toLocaleLowerCase("uk-UA").includes(name.replace(/ громада$/i, "").toLocaleLowerCase("uk-UA")) ||
