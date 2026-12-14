@@ -509,7 +509,6 @@ const UI_TRANSLATIONS: Record<string, string> = {
   "Географічний огляд": "Geographic overview",
   "точкових записів на карті": "point records on map",
   "За вибраними параметрами записів не знайдено.": "No records found for the selected criteria.",
-  "Координати демонстраційних записів умовні.": "Demo record coordinates are illustrative.",
   "Лікарні": "Hospitals",
   "Первинна допомога": "Primary care",
   "Стоматології": "Dental clinics",
@@ -1930,7 +1929,6 @@ export default function App() {
                 {showCaseMarkers && filtered.map((item) => { const coordinates = caseCoordinates(item); if (!coordinates) return null; const isSelected = selected?.id === item.id; const hasCustomMarker = Boolean(item.markerColor || (item.markerIcon && item.markerIcon !== "dot") || item.markerSize); return <Marker key={item.id} position={coordinates} icon={caseMarkerIcon(item, isSelected, caseMarkerScale)} zIndexOffset={isSelected ? 3000 : hasCustomMarker ? 1500 : 0} eventHandlers={{ click: () => setSelected(item) }}><Popup><strong>{item.disease}</strong><br />{item.settlement || item.hromada}<br />{item.date}<br />{translateCaseStatus(item.status, language)}</Popup></Marker>; })}
               </MapContainer>
               {filtered.length === 0 && filteredRegistryRecords.length === 0 && <div className="empty-map">За вибраними параметрами записів не знайдено.</div>}
-              <div className="map-disclaimer">Координати демонстраційних записів умовні.</div>
               {showHromadaChoropleth && <div className="map-disclaimer map-choropleth-legend"><strong>{language === "en" ? "Cases by community" : "Кількість випадків у громаді"}</strong><span><i style={{ background: "#e8f5e9" }} /> 0</span><span><i style={{ background: "#2ca25f" }} /> {language === "en" ? "Lower" : "Менше"}</span><span><i style={{ background: "#fee08b" }} /> {language === "en" ? "Medium" : "Середньо"}</span><span><i style={{ background: "#d73027" }} /> {language === "en" ? "Higher" : "Більше"}</span></div>}
             </div>
             {filteredRegistryRecords.some((record) => record.registryId === "healthcare") && <div className="facility-map-legend"><span><i className="legend-hospital">✚</i> Лікарні</span><span><i className="legend-primary">⌂</i> Первинна допомога</span><span><i className="legend-dental">✦</i> Стоматології</span><span><i className="legend-emergency">✚</i> Екстрена допомога</span><span><i className="legend-laboratory">⚗</i> Лабораторії</span><span><i className="legend-clinic">●</i> Приватні центри</span></div>}
