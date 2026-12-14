@@ -1849,7 +1849,7 @@ export default function App() {
                     const rate = population && population > 0 ? caseCount / population * 100000 : null;
                     const countLabel = language === "en" ? `${caseCount} cases` : `${caseCount} випадків`;
                     const indicatorLabel = choroplethMetric === "rate"
-                      ? rate === null ? (language === "en" ? "population missing" : "немає населення") : `${rate.toFixed(1)} / 100,000`
+                      ? rate === null ? (language === "en" ? "population missing" : "немає населення") : `${rate.toFixed(1)}`
                       : countLabel;
                     const areaLabel = district ? `${name} · ${district}${language === "en" ? " district" : " район"}` : name;
                     layer.bindTooltip(showHromadaChoropleth ? `${name} · ${indicatorLabel}` : `${areaLabel} · ${countLabel}`, showHromadaChoropleth
