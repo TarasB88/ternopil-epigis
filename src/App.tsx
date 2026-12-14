@@ -66,12 +66,22 @@ const REGISTRY_SHEET_NAMES: Record<string, string> = { healthcare: "Healthcare",
 const GEO_LAYERS_SHEET = "GeoLayers";
 const CASE_REGISTRY = { id: "cases", label: "Реєстр випадків", description: "Випадки інфекційних захворювань. Дані ведуться в окремому реєстрі випадків і на аркуші Cases; не змішуються з предметними реєстрами.", geometry: "Point" as const, fields: [] };
 
+function caseCoordinates(item: CaseRecord): [number, number] | null {
+  // Older browser storage and some spreadsheet imports may retain coordinates as strings.
+  const latitude = parseSpreadsheetNumber(item.latitude);
+  const longitude = parseSpreadsheetNumber(item.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      latitude < 44 || latitude > 53 || longitude < 20 || longitude > 42) return null;
+  return [latitude, longitude];
+}
+
 function FitToCases({ cases }: { cases: CaseRecord[] }) {
   const map = useMap();
   const first = useRef(true);
-  const firstLocatedCase = cases.find((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude));
-  if (first.current && firstLocatedCase && firstLocatedCase.latitude !== undefined && firstLocatedCase.longitude !== undefined) {
-    map.setView([firstLocatedCase.latitude, firstLocatedCase.longitude], 8);
+  const firstLocatedCase = cases.find((item) => caseCoordinates(item) !== null);
+  const coordinates = firstLocatedCase ? caseCoordinates(firstLocatedCase) : null;
+  if (first.current && coordinates) {
+    map.setView(coordinates, 8);
     first.current = false;
   }
   return null;
@@ -1888,7 +1898,7 @@ export default function App() {
                 <FitToLayer layer={gisLayers.find((layer) => layer.id === fitLayerId) ?? null} />
                 <FacilityMarkerLayer records={filteredRegistryRecords.filter((record) => record.registryId === "healthcare")} language={language} />
                 {filteredRegistryRecords.filter((record) => record.registryId !== "healthcare").map((record) => <CircleMarker key={record.id} center={[record.latitude, record.longitude]} radius={6} pathOptions={{ color: "#315f9a", fillColor: "#4d83bd", fillOpacity: 0.85, weight: 1.5 }}><Popup><strong>{record.values.name == null || String(record.values.name).trim() === "" ? translateUI("Об’єкт реєстру", language) : String(record.values.name)}</strong><br />{translateUI(REGISTRIES.find((registry) => registry.id === record.registryId)?.label ?? record.registryId, language)}<br />{String(record.values.hromada ?? "")}</Popup></CircleMarker>)}
-                {showCaseMarkers && filtered.filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude)).map((item) => { const isSelected = selected?.id === item.id; const hasCustomMarker = Boolean(item.markerColor || (item.markerIcon && item.markerIcon !== "dot") || item.markerSize); return <Marker key={item.id} position={[item.latitude as number, item.longitude as number]} icon={caseMarkerIcon(item, isSelected, caseMarkerScale)} zIndexOffset={isSelected ? 3000 : hasCustomMarker ? 1500 : 0} eventHandlers={{ click: () => setSelected(item) }}><Popup><strong>{item.disease}</strong><br />{item.settlement || item.hromada}<br />{item.date}<br />{translateCaseStatus(item.status, language)}</Popup></Marker>; })}
+                {showCaseMarkers && filtered.map((item) => { const coordinates = caseCoordinates(item); if (!coordinates) return null; const isSelected = selected?.id === item.id; const hasCustomMarker = Boolean(item.markerColor || (item.markerIcon && item.markerIcon !== "dot") || item.markerSize); return <Marker key={item.id} position={coordinates} icon={caseMarkerIcon(item, isSelected, caseMarkerScale)} zIndexOffset={isSelected ? 3000 : hasCustomMarker ? 1500 : 0} eventHandlers={{ click: () => setSelected(item) }}><Popup><strong>{item.disease}</strong><br />{item.settlement || item.hromada}<br />{item.date}<br />{translateCaseStatus(item.status, language)}</Popup></Marker>; })}
               </MapContainer>
               {filtered.length === 0 && filteredRegistryRecords.length === 0 && <div className="empty-map">За вибраними параметрами записів не знайдено.</div>}
               <div className="map-disclaimer">Координати демонстраційних записів умовні.</div>
