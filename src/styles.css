@@ -331,3 +331,12 @@ body:has(.map-section--fullscreen){overflow:hidden}
   .leaflet-tooltip.leaflet-tooltip-transparent,
   .hromada-name-label { font-size: 5px !important; }
 }
+
+/* Map watermark: compact developer credit replacing the former demo-coordinate notice. */
+.map-developer-credit{position:absolute;z-index:520;left:12px;bottom:12px;display:flex;align-items:center;gap:9px;padding:7px 11px 7px 7px;background:rgba(255,255,255,.94);border:1px solid rgba(205,220,211,.95);border-radius:9px;box-shadow:0 2px 12px rgba(20,55,43,.16);backdrop-filter:blur(8px);pointer-events:auto}
+.map-credit-mark{display:grid;place-items:center;width:31px;height:31px;border-radius:7px;background:#123c36;color:#e2f0e9;font:800 11px Manrope,sans-serif;letter-spacing:.3px}
+.map-credit-copy{display:flex;flex-direction:column;gap:2px;line-height:1.15}
+.map-credit-copy strong{font:700 9px Manrope,sans-serif;letter-spacing:.65px;text-transform:uppercase;color:#718078}
+.map-credit-copy a{font:700 11px Manrope,sans-serif;color:#174f40;text-decoration:none;white-space:nowrap}
+.map-credit-copy a:hover{text-decoration:underline;color:#176b55}
+@media(max-width:760px){.map-developer-credit{left:8px;bottom:8px;padding:6px 9px 6px 6px;gap:7px}.map-credit-mark{width:28px;height:28px}.map-credit-copy strong{font-size:8px}.map-credit-copy a{font-size:10px}}
