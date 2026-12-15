@@ -261,7 +261,7 @@ function FacilityMarkerLayer({ records, language }: { records: RegistryRecord[];
         const symbol = facilitySymbol([record.values.facility_type, record.values.name].filter(Boolean).join(" "));
         const name = record.values.name === undefined || record.values.name === null || String(record.values.name).trim() === ""
           ? translate("Медичний заклад")
-          : String(record.values.name);
+          : transliterateUkrainianPlace(String(record.values.name), language);
         const html = `<span class="facility-marker facility-marker--${symbol.kind}" style="--marker-size:${iconSize}px"><span>${symbol.glyph}</span></span>`;
         const icon = L.divIcon({
           className: "facility-marker-host",
@@ -804,7 +804,51 @@ const UI_TRANSLATIONS: Record<string, string> = {
   "Текст": "Text",
   "Затінити за межами області": "Mask outside the oblast",
   "Показати всю карту": "Show full map",
+  "Потрібні назва об'єкта та коректні координати.": "An object name and valid coordinates are required.",
+  "Заповни всі обов'язкові поля реєстру.": "Complete all required registry fields.",
+  "Запис реєстру оновлено.": "Registry record updated.",
+  "Новий запис додано до реєстру.": "New record added to the registry.",
+  "Видалити цей запис із локального реєстру?": "Delete this record from the local registry?",
+  "Нова назва географічного шару:": "New geographic layer name:",
+  "Не вдалося зберегти чисельність населення: сховище браузера переповнене або недоступне.": "Could not save population data: browser storage is full or unavailable.",
+  " Аркуш «Населення громад» містить дублікати назв; попередні дані населення збережено.": " The “Community population” sheet contains duplicate names; previous population data was preserved.",
+  " Аркуш «Населення громад» знайдено, але не знайдено коректних рядків; попередні дані населення збережено.": " The “Community population” sheet was found, but no valid rows were found; previous population data was preserved.",
+  " Населення громад: оновлено ": " Community population: updated ",
+  " записів.": " records.",
+  " Населення громад не змінювалося.": " Community population was not changed.",
+  "Хвороба Лайма": "Lyme disease",
+  "Гостра кишкова інфекція": "Acute intestinal infection",
+  "Сказ": "Rabies",
+  "Сальмонельоз": "Salmonellosis",
 };
+
+function transliterateUkrainianPlace(value: string, language: "uk" | "en"): string {
+  if (language !== "en") return value;
+  const words = value.split(/([\s,.;:()/-]+)/u);
+  const map: Record<string, string> = {
+    а:"a", б:"b", в:"v", г:"h", ґ:"g", д:"d", е:"e", є:"ie", ж:"zh", з:"z", и:"y", і:"i",
+    ї:"i", й:"i", к:"k", л:"l", м:"m", н:"n", о:"o", п:"p", р:"r", с:"s", т:"t", у:"u",
+    ф:"f", х:"kh", ц:"ts", ч:"ch", ш:"sh", щ:"shch", ю:"iu", я:"ia", ь:"", ъ:"", "'":"", "’":""
+  };
+  return words.map((word) => {
+    if (!/[А-Яа-яІіЇїЄєҐґ]/u.test(word)) return word;
+    const chars = Array.from(word);
+    return chars.map((char, index) => {
+      const lower = char.toLocaleLowerCase("uk-UA");
+      let value = map[lower] ?? char;
+      if (index === 0 && lower === "є") value = "Ye";
+      else if (index === 0 && lower === "ї") value = "Yi";
+      else if (index === 0 && lower === "й") value = "Y";
+      else if (index === 0 && lower === "ю") value = "Yu";
+      else if (index === 0 && lower === "я") value = "Ya";
+      return char === char.toLocaleUpperCase("uk-UA") ? value.toLocaleUpperCase("en-US") : value;
+    }).join("");
+  }).join("");
+}
+
+function translateDataLabel(value: string, language: "uk" | "en"): string {
+  return language === "en" ? (UI_TRANSLATIONS[value] ?? value) : value;
+}
 
 function translateGeometryType(value: unknown, language: "uk" | "en"): string {
   const types: Record<string, { uk: string; en: string }> = {
@@ -1454,12 +1498,12 @@ export default function App() {
     setRegistryFormOpen(false); setEditingRegistryRecordId(""); setRegistryFormValues({});
     setLayerMessage(editingRegistryRecordId ? "Запис реєстру оновлено." : "Новий запис додано до реєстру.");
   };
-  const deleteRegistryRecord = (id: string) => { if (!window.confirm("Видалити цей запис із локального реєстру?")) return; setRegistryRecords((current) => current.filter((record) => record.id !== id)); };
+  const deleteRegistryRecord = (id: string) => { if (!window.confirm(translateUI("Видалити цей запис із локального реєстру?", language))) return; setRegistryRecords((current) => current.filter((record) => record.id !== id)); };
 
   const toggleLayer = (id: string) => setGisLayers((current) => current.map((layer) => layer.id === id ? { ...layer, visible: !layer.visible } : layer));
   const removeLayer = (id: string) => { setGisLayers((current) => current.filter((layer) => layer.id !== id)); if (fitLayerId === id) setFitLayerId(""); };
   const renameLayer = (layer: GISLayer) => {
-    const proposed = window.prompt("Нова назва географічного шару:", layer.name);
+    const proposed = window.prompt(translateUI("Нова назва географічного шару:", language), layer.name);
     const name = proposed?.trim();
     if (!name || name === layer.name) return;
     setGisLayers((current) => current.map((item) => item.id === layer.id ? { ...item, name } : item));
@@ -1778,7 +1822,7 @@ export default function App() {
             <label className="field-label">Пошук за записом або НП</label>
             <div className="search-field"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Діагноз, громада, населений пункт…" /></div>
             <label className="field-label">Нозології (можна обрати декілька)</label>
-            <details className="multi-filter"><summary>{selectedDiseases.length ? (language === "en" ? `Selected: ${selectedDiseases.length}` : `Обрано: ${selectedDiseases.length}`) : "Усі нозології"} <span>▾</span></summary><div className="multi-filter-options"><button type="button" className="multi-filter-clear" onClick={() => setSelectedDiseases([])}>Очистити вибір</button>{diseases.map((item) => <label key={item}><input type="checkbox" checked={selectedDiseases.includes(item)} onChange={(e) => setSelectedDiseases((current) => e.target.checked ? [...current, item] : current.filter((value) => value !== item))} />{item}</label>)}</div></details>
+            <details className="multi-filter"><summary>{selectedDiseases.length ? (language === "en" ? `Selected: ${selectedDiseases.length}` : `Обрано: ${selectedDiseases.length}`) : "Усі нозології"} <span>▾</span></summary><div className="multi-filter-options"><button type="button" className="multi-filter-clear" onClick={() => setSelectedDiseases([])}>Очистити вибір</button>{diseases.map((item) => <label key={item}><input type="checkbox" checked={selectedDiseases.includes(item)} onChange={(e) => setSelectedDiseases((current) => e.target.checked ? [...current, item] : current.filter((value) => value !== item))} />{transliterateUkrainianPlace(item, language)}</label>)}</div></details>
             <label className="field-label">Територіальні громади (можна обрати декілька)</label>
             <details className="multi-filter"><summary>{selectedHromadas.length ? (language === "en" ? `Selected: ${selectedHromadas.length}` : `Обрано: ${selectedHromadas.length}`) : "Усі громади"} <span>▾</span></summary><div className="multi-filter-options"><button type="button" className="multi-filter-clear" onClick={() => setSelectedHromadas([])}>Очистити вибір</button>{hromadas.map((item) => <label key={item}><input type="checkbox" checked={selectedHromadas.includes(item)} onChange={(e) => setSelectedHromadas((current) => e.target.checked ? [...current, item] : current.filter((value) => value !== item))} />{item}</label>)}</div></details>
             <div className="date-fields"><div><label className="field-label"><CalendarDays size={13} /> Від дати</label><input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div><div><label className="field-label"><CalendarDays size={13} /> До дати</label><input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div></div>
@@ -1860,7 +1904,7 @@ export default function App() {
                     };
                   }}
                   onEachFeature={(feature, layer) => {
-                    const name = feature?.properties?.ADM3_UA == null ? translateUI("Територіальна громада", language) : String(feature.properties.ADM3_UA);
+                    const name = feature?.properties?.ADM3_UA == null ? translateUI("Територіальна громада", language) : transliterateUkrainianPlace(String(feature.properties.ADM3_UA), language);
                     const district = String(feature?.properties?.ADM2_UA ?? "");
                     const boundaryKey = resolveHromadaKey(name, choroplethBoundaryKeys);
                     const caseCount = boundaryKey ? (choroplethCounts.get(boundaryKey) ?? 0) : 0;
@@ -1932,7 +1976,7 @@ export default function App() {
                 <FitToLayer layer={gisLayers.find((layer) => layer.id === fitLayerId) ?? null} />
                 <FacilityMarkerLayer records={filteredRegistryRecords.filter((record) => record.registryId === "healthcare")} language={language} />
                 {filteredRegistryRecords.filter((record) => record.registryId !== "healthcare").map((record) => <CircleMarker key={record.id} center={[record.latitude, record.longitude]} radius={6} pathOptions={{ color: "#315f9a", fillColor: "#4d83bd", fillOpacity: 0.85, weight: 1.5 }}><Popup><strong>{record.values.name == null || String(record.values.name).trim() === "" ? translateUI("Об’єкт реєстру", language) : String(record.values.name)}</strong><br />{translateUI(REGISTRIES.find((registry) => registry.id === record.registryId)?.label ?? record.registryId, language)}<br />{String(record.values.hromada ?? "")}</Popup></CircleMarker>)}
-                {showCaseMarkers && filtered.map((item) => { const coordinates = caseCoordinates(item); if (!coordinates) return null; const isSelected = selected?.id === item.id; const hasCustomMarker = Boolean(item.markerColor || (item.markerIcon && item.markerIcon !== "dot") || item.markerSize); return <Marker key={item.id} position={coordinates} icon={caseMarkerIcon(item, isSelected, caseMarkerScale)} zIndexOffset={isSelected ? 3000 : hasCustomMarker ? 1500 : 0} eventHandlers={{ click: () => setSelected(item) }}><Popup><strong>{item.disease}</strong><br />{item.settlement || item.hromada}<br />{item.date}<br />{translateCaseStatus(item.status, language)}</Popup></Marker>; })}
+                {showCaseMarkers && filtered.map((item) => { const coordinates = caseCoordinates(item); if (!coordinates) return null; const isSelected = selected?.id === item.id; const hasCustomMarker = Boolean(item.markerColor || (item.markerIcon && item.markerIcon !== "dot") || item.markerSize); return <Marker key={item.id} position={coordinates} icon={caseMarkerIcon(item, isSelected, caseMarkerScale)} zIndexOffset={isSelected ? 3000 : hasCustomMarker ? 1500 : 0} eventHandlers={{ click: () => setSelected(item) }}><Popup><strong>{translateDataLabel(item.disease, language)}</strong><br />{transliterateUkrainianPlace(item.settlement || item.hromada, language)}<br />{item.date}<br />{translateCaseStatus(item.status, language)}</Popup></Marker>; })}
               </MapContainer>
               <div className="map-developer-credit" aria-label="GIS Developer Taras Burda"><span className="map-credit-mark">GIS</span><span className="map-credit-copy"><strong>GIS Developer</strong><a href="https://www.linkedin.com/in/taras-burda-410401318/" target="_blank" rel="noopener noreferrer">Taras Burda <span aria-hidden="true">↗</span></a></span></div>
               {filtered.length === 0 && filteredRegistryRecords.length === 0 && <div className="empty-map">За вибраними параметрами записів не знайдено.</div>}
@@ -1999,7 +2043,7 @@ export default function App() {
               <p>{language === "en" ? "Changes are saved automatically in this browser and included in CSV/Excel exports." : "Зміни автоматично зберігаються в цьому браузері та потрапляють до CSV/Excel-експорту."}</p>
             </div>}
             <div className="table-scroll"><table><thead><tr><th>ID</th><th>Нозологія</th><th>Дата</th><th>Громада / НП</th><th>Статус</th></tr></thead><tbody>
-              {filtered.slice(0, 100).map((item) => <tr key={item.id} className={selected?.id === item.id ? "selected-row" : ""} onClick={() => setSelected(item)}><td className="case-id">{item.id}</td><td>{item.disease}</td><td>{item.date}</td><td>{item.hromada}{item.settlement ? <small>{item.settlement}</small> : null}</td><td><span className={item.status === "Підтверджено" ? "status status-confirmed" : "status status-review"}>{translateCaseStatus(item.status, language)}</span></td></tr>)}
+              {filtered.slice(0, 100).map((item) => <tr key={item.id} className={selected?.id === item.id ? "selected-row" : ""} onClick={() => setSelected(item)}><td className="case-id">{item.id}</td><td>{translateDataLabel(item.disease, language)}</td><td>{item.date}</td><td>{transliterateUkrainianPlace(item.hromada, language)}{item.settlement ? <small>{transliterateUkrainianPlace(item.settlement, language)}</small> : null}</td><td><span className={item.status === "Підтверджено" ? "status status-confirmed" : "status status-review"}>{translateCaseStatus(item.status, language)}</span></td></tr>)}
             </tbody></table>{filtered.length > 100 && <div className="table-foot">{language === "en" ? `Showing 100 of ${filtered.length} records. Export includes the full selection.` : `Показано 100 із ${filtered.length} записів. Експорт містить усю вибірку.`}</div>}{!filtered.length && <div className="table-empty">Немає записів для відображення.</div>}</div>
             </div>
             <div className="table-heading"><div><h2>Об’єкти предметних реєстрів</h2><p>За активними фільтрами реєстрів</p></div><span>{language === "en" ? `${filteredRegistryRecords.length} records` : `${filteredRegistryRecords.length} записів`}</span></div>
@@ -2058,7 +2102,7 @@ export default function App() {
             </div>
             <div className="detail-divider" />
             <div className="section-title"><MapPin size={17} /><h2>Картка випадку</h2></div>
-            {selected ? <><div className="detail-status"><span className={selected.status === "Підтверджено" ? "legend-dot confirmed" : "legend-dot investigating"} />{translateCaseStatus(selected.status, language)}</div><h3>{selected.disease}</h3><p className="detail-subtitle">{selected.id}</p><div className="detail-divider" />{[[ "Дата реєстрації", selected.date ],["Територія", selected.hromada],["Населений пункт", selected.settlement || (language === "en" ? "Not specified" : "Не вказано")],["Вік", selected.age === undefined ? (language === "en" ? "Not specified" : "Не вказано") : (language === "en" ? `${selected.age} years` : `${selected.age} років`)],["Стать", selected.sex || (language === "en" ? "Not specified" : "Не вказано")],["Широта", selected.latitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.latitude.toFixed(5)],["Довгота", selected.longitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.longitude.toFixed(5)]].map(([label, value]) => <div className="detail-field" key={label}><span>{translateUI(String(label), language)}</span><strong>{value}</strong></div>)}{selected.notes && <div className="detail-notes"><span>Примітки</span><p>{selected.notes}</p></div>}<button className="button button-light full-button" onClick={() => setSelected(null)}>Очистити вибір</button></> : <div className="detail-empty"><div className="detail-empty-icon"><MapPin size={22} /></div><strong>Випадок не вибрано</strong><p>Обери точку на карті або запис у реєстрі, щоб побачити деталі.</p></div>}
+            {selected ? <><div className="detail-status"><span className={selected.status === "Підтверджено" ? "legend-dot confirmed" : "legend-dot investigating"} />{translateCaseStatus(selected.status, language)}</div><h3>{translateDataLabel(selected.disease, language)}</h3><p className="detail-subtitle">{selected.id}</p><div className="detail-divider" />{[[ "Дата реєстрації", selected.date ],["Територія", transliterateUkrainianPlace(selected.hromada, language)],["Населений пункт", transliterateUkrainianPlace(selected.settlement || (language === "en" ? "Not specified" : "Не вказано", language)],["Вік", selected.age === undefined ? (language === "en" ? "Not specified" : "Не вказано") : (language === "en" ? `${selected.age} years` : `${selected.age} років`)],["Стать", selected.sex || (language === "en" ? "Not specified" : "Не вказано")],["Широта", selected.latitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.latitude.toFixed(5)],["Довгота", selected.longitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.longitude.toFixed(5)]].map(([label, value]) => <div className="detail-field" key={label}><span>{translateUI(String(label), language)}</span><strong>{value}</strong></div>)}{selected.notes && <div className="detail-notes"><span>Примітки</span><p>{selected.notes}</p></div>}<button className="button button-light full-button" onClick={() => setSelected(null)}>Очистити вибір</button></> : <div className="detail-empty"><div className="detail-empty-icon"><MapPin size={22} /></div><strong>Випадок не вибрано</strong><p>Обери точку на карті або запис у реєстрі, щоб побачити деталі.</p></div>}
             <div className="alert-note"><AlertTriangle size={16} /><p><strong>Важливо</strong> Просторове скупчення точок саме по собі не підтверджує спалах. Потрібна епідеміологічна оцінка.</p></div>
           </aside>
         </section>
