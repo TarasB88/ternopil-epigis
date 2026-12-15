@@ -276,10 +276,10 @@ function FacilityMarkerLayer({ records, language }: { records: RegistryRecord[];
         heading.textContent = name;
         popup.appendChild(heading);
         const details: Array<[string, unknown]> = [
-          [translate("Тип"), record.values.facility_type ? String(record.values.facility_type) : translate(symbol.label)],
-          [translate("Адреса"), record.values.address],
-          [translate("Населений пункт"), record.values.settlement],
-          [translate("Громада"), record.values.hromada],
+          [translate("Тип"), record.values.facility_type ? translate(String(record.values.facility_type)) : translate(symbol.label)],
+          [translate("Адреса"), transliterateUkrainianPlace(String(record.values.address ?? ""), language)],
+          [translate("Населений пункт"), transliterateUkrainianPlace(String(record.values.settlement ?? ""), language)],
+          [translate("Громада"), transliterateUkrainianPlace(String(record.values.hromada ?? ""), language)],
           [translate("Форма власності"), record.values.ownership],
           [translate("ЄДРПОУ"), record.values.edrpou],
           [translate("Телефон"), record.values.phone],
@@ -820,6 +820,8 @@ const UI_TRANSLATIONS: Record<string, string> = {
   "Гостра кишкова інфекція": "Acute intestinal infection",
   "Сказ": "Rabies",
   "Сальмонельоз": "Salmonellosis",
+  "Ж": "Female",
+  "Ч": "Male",
 };
 
 function transliterateUkrainianPlace(value: string, language: "uk" | "en"): string {
@@ -2055,7 +2057,7 @@ export default function App() {
                 const registry = REGISTRIES.find((item) => item.id === record.registryId);
                 const typeField = registry?.fields.find((field) => field.key.endsWith("_type") || ["disease", "organism", "life_stage", "risk_group"].includes(field.key));
                 const dateValue = record.values.detected_at ?? record.values.sample_date ?? record.values.observed_at ?? record.values.updated_at ?? "";
-                return <tr key={record.id}><td>{translateUI(registry?.label ?? record.registryId, language)}</td><td>{transliterateUkrainianPlace(String(record.values.name ?? record.values.object_id ?? "—"), language)}</td><td>{transliterateUkrainianPlace(String(record.values.hromada ?? "—"), language)}{record.values.settlement ? <small>{transliterateUkrainianPlace(String(record.values.settlement), language)}</small> : null}</td><td>{String((typeField && record.values[typeField.key]) ?? "—")}</td><td>{String(dateValue || "—")}</td></tr>;
+                return <tr key={record.id}><td>{translateUI(registry?.label ?? record.registryId, language)}</td><td>{transliterateUkrainianPlace(String(record.values.name ?? record.values.object_id ?? "—"), language)}</td><td>{transliterateUkrainianPlace(String(record.values.hromada ?? "—"), language)}{record.values.settlement ? <small>{transliterateUkrainianPlace(String(record.values.settlement), language)}</small> : null}</td><td>{transliterateUkrainianPlace(String((typeField && record.values[typeField.key]) ?? "—"), language)}</td><td>{String(dateValue || "—")}</td></tr>;
               })}
             </tbody></table>{filteredRegistryRecords.length > 100 && <div className="table-foot">{language === "en" ? `Showing 100 of ${filteredRegistryRecords.length} objects. Full data is available in the Excel data store.` : `Показано 100 із ${filteredRegistryRecords.length} об’єктів. Повні дані містяться в Excel-сховищі.`}</div>}{!filteredRegistryRecords.length && <div className="table-empty">Об’єктів для відображення немає.</div>}</div>
           </section>
@@ -2105,7 +2107,7 @@ export default function App() {
             </div>
             <div className="detail-divider" />
             <div className="section-title"><MapPin size={17} /><h2>Картка випадку</h2></div>
-            {selected ? <><div className="detail-status"><span className={selected.status === "Підтверджено" ? "legend-dot confirmed" : "legend-dot investigating"} />{translateCaseStatus(selected.status, language)}</div><h3>{translateDataLabel(selected.disease, language)}</h3><p className="detail-subtitle">{selected.id}</p><div className="detail-divider" />{[[ "Дата реєстрації", selected.date ],["Територія", transliterateUkrainianPlace(selected.hromada, language)],["Населений пункт", selected.settlement ? transliterateUkrainianPlace(selected.settlement, language) : (language === "en" ? "Not specified" : "Не вказано")],["Вік", selected.age === undefined ? (language === "en" ? "Not specified" : "Не вказано") : (language === "en" ? `${selected.age} years` : `${selected.age} років`)],["Стать", selected.sex || (language === "en" ? "Not specified" : "Не вказано")],["Широта", selected.latitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.latitude.toFixed(5)],["Довгота", selected.longitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.longitude.toFixed(5)]].map(([label, value]) => <div className="detail-field" key={label}><span>{translateUI(String(label), language)}</span><strong>{value}</strong></div>)}{selected.notes && <div className="detail-notes"><span>Примітки</span><p>{selected.notes}</p></div>}<button className="button button-light full-button" onClick={() => setSelected(null)}>Очистити вибір</button></> : <div className="detail-empty"><div className="detail-empty-icon"><MapPin size={22} /></div><strong>Випадок не вибрано</strong><p>Обери точку на карті або запис у реєстрі, щоб побачити деталі.</p></div>}
+            {selected ? <><div className="detail-status"><span className={selected.status === "Підтверджено" ? "legend-dot confirmed" : "legend-dot investigating"} />{translateCaseStatus(selected.status, language)}</div><h3>{translateDataLabel(selected.disease, language)}</h3><p className="detail-subtitle">{selected.id}</p><div className="detail-divider" />{[[ "Дата реєстрації", selected.date ],["Територія", transliterateUkrainianPlace(selected.hromada, language)],["Населений пункт", selected.settlement ? transliterateUkrainianPlace(selected.settlement, language) : (language === "en" ? "Not specified" : "Не вказано")],["Вік", selected.age === undefined ? (language === "en" ? "Not specified" : "Не вказано") : (language === "en" ? `${selected.age} years` : `${selected.age} років`)],["Стать", selected.sex ? translateDataLabel(selected.sex, language) : (language === "en" ? "Not specified" : "Не вказано")],["Широта", selected.latitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.latitude.toFixed(5)],["Довгота", selected.longitude === undefined ? (language === "en" ? "Not specified" : "Не вказано") : selected.longitude.toFixed(5)]].map(([label, value]) => <div className="detail-field" key={label}><span>{translateUI(String(label), language)}</span><strong>{value}</strong></div>)}{selected.notes && <div className="detail-notes"><span>Примітки</span><p>{selected.notes}</p></div>}<button className="button button-light full-button" onClick={() => setSelected(null)}>Очистити вибір</button></> : <div className="detail-empty"><div className="detail-empty-icon"><MapPin size={22} /></div><strong>Випадок не вибрано</strong><p>Обери точку на карті або запис у реєстрі, щоб побачити деталі.</p></div>}
             <div className="alert-note"><AlertTriangle size={16} /><p><strong>Важливо</strong> Просторове скупчення точок саме по собі не підтверджує спалах. Потрібна епідеміологічна оцінка.</p></div>
           </aside>
         </section>
