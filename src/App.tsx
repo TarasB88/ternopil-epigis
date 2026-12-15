@@ -9,6 +9,7 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { REGISTRIES } from "./domain/registries";
 import { DEFAULT_POPULATION, type PopulationRecord } from "./data/population";
+import { applyDeveloperWatermark } from "./utils/developerWatermark";
 
 type GISLayer = { id: string; name: string; category: string; visible: boolean; data: any; source: string; importedAt: string; };
 type RegistryRecord = { id: string; registryId: string; values: Record<string, string | number>; latitude: number; longitude: number; createdAt: string; };
@@ -1598,6 +1599,11 @@ export default function App() {
         allowTaint: false,
         logging: false,
         imageTimeout: 20000
+      });
+      // The map watermark is already inside the captured map DOM. For any export
+      // target without it, burn the same developer credit into the image canvas.
+      applyDeveloperWatermark(canvas, {
+        alreadyRendered: Boolean(target.querySelector(".map-developer-credit"))
       });
       const stamp = new Date().toISOString().slice(0, 10);
       if (mapExportFormat === "pdf") {
