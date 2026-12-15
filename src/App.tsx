@@ -804,12 +804,6 @@ const UI_TRANSLATIONS: Record<string, string> = {
   "Текст": "Text",
   "Затінити за межами області": "Mask outside the oblast",
   "Показати всю карту": "Show full map",
-  "Потрібні назва об'єкта та коректні координати.": "An object name and valid coordinates are required.",
-  "Заповни всі обов'язкові поля реєстру.": "Complete all required registry fields.",
-  "Запис реєстру оновлено.": "Registry record updated.",
-  "Новий запис додано до реєстру.": "New record added to the registry.",
-  "Видалити цей запис із локального реєстру?": "Delete this record from the local registry?",
-  "Нова назва географічного шару:": "New geographic layer name:",
   "Не вдалося зберегти чисельність населення: сховище браузера переповнене або недоступне.": "Could not save population data: browser storage is full or unavailable.",
   " Аркуш «Населення громад» містить дублікати назв; попередні дані населення збережено.": " The “Community population” sheet contains duplicate names; previous population data was preserved.",
   " Аркуш «Населення громад» знайдено, але не знайдено коректних рядків; попередні дані населення збережено.": " The “Community population” sheet was found, but no valid rows were found; previous population data was preserved.",
@@ -1922,11 +1916,11 @@ export default function App() {
                     const areaLabel = district ? `${displayAreaName} · ${displayDistrict}${language === "en" ? " district" : " район"}` : displayAreaName;
                     const isMonastyryska = /монастириськ/i.test(name);
                     const geometry = feature?.geometry;
-                    const polygonParts = geometry?.type === "MultiPolygon"
+                    const polygonParts = (geometry?.type === "MultiPolygon"
                       ? geometry.coordinates
-                      : geometry?.type === "Polygon" ? [geometry.coordinates] : [];
+                      : geometry?.type === "Polygon" ? [geometry.coordinates] : []) as [number, number][][][];
                     const mainPolygon: { ring: [number, number][]; area: number } = { ring: [], area: 0 };
-                    polygonParts.forEach((polygon: [number, number][][]) => {
+                    polygonParts.forEach((polygon) => {
                       const ring = (polygon?.[0] ?? []) as [number, number][];
                       let area = 0;
                       ring.forEach((point, index) => {
